@@ -3,8 +3,13 @@ import cors from 'cors'
 import http from 'http'
 import { Server } from 'socket.io'
 import dotenv from 'dotenv'
+import mongoose from 'mongoose'
 
 dotenv.config()
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => console.log('MongoDB connected'))
+  .catch((err) => console.error('MongoDB connection error:', err.message))
 
 const app = express()
 app.use(cors({ origin: 'http://localhost:5173' }))
