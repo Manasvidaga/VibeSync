@@ -4,6 +4,7 @@ import http from 'http'
 import { Server } from 'socket.io'
 import dotenv from 'dotenv'
 import mongoose from 'mongoose'
+import musicRouter from './routes/music.js'
 
 dotenv.config()
 mongoose
@@ -14,6 +15,7 @@ mongoose
 const app = express()
 app.use(cors({ origin: 'http://localhost:5173' }))
 app.use(express.json())
+app.use('/api/music', musicRouter)
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 
