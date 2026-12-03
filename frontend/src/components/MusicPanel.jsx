@@ -5,12 +5,13 @@ const API = 'http://localhost:5000'
 
 const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-export default function MusicPanel({ onSelectSong }) {
+export default function MusicPanel({ onPlayNow, onAddToQueue }) {
   const [source, setSource] = useState('youtube')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [addedKey, setAddedKey] = useState(null)
 
   const search = async (e) => {
     e.preventDefault()
@@ -28,8 +29,17 @@ export default function MusicPanel({ onSelectSong }) {
     }
   }
 
+  const addToQueue = (song) => {
+    onAddToQueue(song)
+    const key = `${song.provider}-${song.id}`
+    setAddedKey(key)
+    setTimeout(() => setAddedKey((k) => (k === key ? null : k)), 1500)
+  }
+
   return (
-    <div>
+    <section>
+      <h2 className="mb-2 text-lg font-semibold">Add music</h2>
+
       <div className="mb-3 flex gap-2">
         {['youtube', 'jamendo'].map((s) => (
           <button
@@ -58,31 +68,37 @@ export default function MusicPanel({ onSelectSong }) {
 
       {loading && <p className="text-zinc-400">Searching...</p>}
       {error && <p className="text-red-400">{error}</p>}
-      {results.length > 0 && (
-        <p className="mb-2 text-xs text-zinc-500">Click a song to play it for everyone in the room.</p>
-      )}
 
       <ul className="space-y-2">
-        {results.map((song) => (
-          <li
-            key={`${song.provider}-${song.id}`}
-            onClick={() => onSelectSong(song)}
-            className="flex cursor-pointer items-center gap-4 rounded-lg bg-zinc-800 p-3 hover:bg-zinc-700"
-          >
-            <img src={song.artwork} alt="" className="h-14 w-14 rounded object-cover" />
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-semibold">{song.title}</p>
-              <p className="truncate text-sm text-zinc-400">
-                {song.artist}
-                {song.album ? ` · ${song.album}` : ''}
-              </p>
-            </div>
-            {song.duration && (
-              <span className="text-sm text-zinc-400">{formatTime(song.duration)}</span>
-            )}
-          </li>
-        ))}
+        {results.map((song) => {
+          const key = `${song.provider}-${song.id}`
+          return (
+            <li key={key} className="flex items-center gap-3 rounded-lg bg-zinc-800 p-3">
+              <img src={song.artwork} alt="" className="h-14 w-14 rounded object-cover" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-semibold">{song.title}</p>
+                <p className="truncate text-sm text-zinc-400">
+                  {song.artist}
+                  {song.album ? ` · ${song.album}` : ''}
+                  {song.duration ? ` · ${formatTime(song.duration)}` : ''}
+                </p>
+              </div>
+              <button
+                onClick={() => onPlayNow(song)}
+                className="rounded-lg bg-emerald-500 px-3 py-1 text-sm font-semibold text-black hover:bg-emerald-400"
+              >
+                Play now
+              </button>
+              <button
+                onClick={() => addToQueue(song)}
+                className="w-20 rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600"
+              >
+                {addedKey === key ? 'Added ✓' : '+ Queue'}
+              </button>
+            </li>
+          )
+        })}
       </ul>
-    </div>
+    </section>
   )
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import MusicPanel from './MusicPanel'
+import QueuePanel from './QueuePanel'
 import SyncedPlayer from './SyncedPlayer'
 import { useRoomSync } from '../hooks/useRoomSync'
 import { getIdentity } from '../lib/identity'
@@ -58,9 +59,18 @@ export default function RoomView({ roomCode, name }) {
           onPlay={actions.play}
           onPause={actions.pause}
           onSeek={actions.seek}
+          onNext={actions.next}
+          onPrev={actions.prev}
+          onEnded={actions.ended}
         />
 
-        <MusicPanel onSelectSong={actions.setSong} />
+        <QueuePanel
+          queue={playback?.queue ?? []}
+          onRemove={actions.removeFromQueue}
+          onMove={actions.moveInQueue}
+        />
+
+        <MusicPanel onPlayNow={actions.playNow} onAddToQueue={actions.addToQueue} />
       </main>
 
       <div className="fixed right-4 top-4 space-y-2">

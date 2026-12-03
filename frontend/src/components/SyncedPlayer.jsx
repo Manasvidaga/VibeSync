@@ -43,7 +43,16 @@ function makeEngine(provider, ytPlayer, audioEl) {
   return null
 }
 
-export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onSeek }) {
+export default function SyncedPlayer({
+  playback,
+  getOffset,
+  onPlay,
+  onPause,
+  onSeek,
+  onNext,
+  onPrev,
+  onEnded,
+}) {
   const song = playback?.song
   const provider = song?.provider
 
@@ -72,7 +81,7 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
     const target = state.isPlaying
       ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
       : state.position
-    const key = `${current.provider}:${current.id}`
+    const key = String(state.playId) // changes every time a song starts
 
     if (loadedKeyRef.current !== key) {
       loadedKeyRef.current = key
@@ -115,7 +124,8 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
     return () => clearInterval(id)
   }, [])
 
-  const handleEnded = useCallback(() => onPause(0), [onPause])
+  // Tell the server this song finished (it ignores duplicates)
+  const handleEnded = useCallback(() => onEnded(playbackRef.current?.playId), [onEnded])
 
   const commitSeek = () => {
     if (dragging === null) return
@@ -133,6 +143,7 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
   }
 
   const shown = dragging ?? time
+  const upNext = playback.queue?.[0]
 
   return (
     <div className="overflow-hidden rounded-xl bg-zinc-800">
@@ -144,7 +155,7 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
               apply()
             }}
             onEnded={handleEnded}
-            onError={() => setError("This video can't be played here. Pick another one.")}
+            onError={() => setError("This video can't be played here. Press Next or pick another.")}
           />
         </div>
       ) : (
@@ -155,16 +166,33 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
       <div className="space-y-3 p-4">
         <div>
           <p className="truncate font-semibold">{song.title}</p>
-          <p className="truncate text-sm text-zinc-400">{song.artist}</p>
+          <p className="truncate text-sm text-zinc-400">
+            {song.artist}
+            {playback.addedBy ? ` · added by ${playback.addedBy}` : ''}
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <button
+            onClick={onPrev}
+            aria-label="Previous"
+            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600"
+          >
+            ⏮
+          </button>
           <button
             onClick={() => (playback.isPlaying ? onPause() : onPlay())}
             aria-label={playback.isPlaying ? 'Pause' : 'Play'}
             className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400"
           >
             {playback.isPlaying ? '❚❚' : '▶'}
+          </button>
+          <button
+            onClick={onNext}
+            aria-label="Next"
+            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600"
+          >
+            ⏭
           </button>
 
           <span className="w-10 text-right text-xs tabular-nums text-zinc-400">{fmt(shown)}</span>
@@ -178,7 +206,7 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
             onChange={(e) => setDragging(Number(e.target.value))}
             onPointerUp={commitSeek}
             onKeyUp={commitSeek}
-            className="flex-1 accent-emerald-500"
+            className="min-w-0 flex-1 accent-emerald-500"
           />
           <span className="w-10 text-xs tabular-nums text-zinc-400">{fmt(duration)}</span>
 
@@ -191,10 +219,12 @@ export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onS
         </div>
 
         {error && <p className="text-sm text-red-400">{error}</p>}
-        <p className="text-xs text-zinc-500">
-          Not hearing anything? Press Sync once, since browsers sometimes block autoplay.
-        </p>
+        <p className="truncate text-xs text-zinc-500">
+          {upNext
+            ? `Up next: ${upNext.song.title}`
+            : 'Queue is empty. Add songs below.'}
+        </p>    
       </div>
     </div>
   )
-}
+}   

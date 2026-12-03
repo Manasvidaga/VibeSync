@@ -1,15 +1,23 @@
+import { randomUUID } from 'crypto'
 import Room from '../models/Room.js'
 
 const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
+const MAX_QUEUE = 50
+const MAX_HISTORY = 20
 
 function newState(hostId) {
   return {
     hostId,
     song: null,
+    addedBy: null,
+    playId: 0, // increases every time a song starts
+    ended: false, // true when the queue ran out
     isPlaying: false,
     position: 0,
     updatedAt: Date.now(),
+    queue: [], // upcoming: { qid, song, addedBy }
+    history: [], // previously played: { song, addedBy }
     members: new Map(), // socket.id -> { userId, name }
     cleanupTimer: null,
   }
@@ -20,9 +28,12 @@ const currentPosition = (s) =>
 
 const publicState = (s) => ({
   song: s.song,
+  addedBy: s.addedBy,
+  playId: s.playId,
   isPlaying: s.isPlaying,
   position: currentPosition(s),
   serverTime: Date.now(),
+  queue: s.queue,
 })
 
 const listParticipants = (s) => {
@@ -51,6 +62,52 @@ function cleanSong(song) {
   if (song.provider === 'jamendo') clean.audio = str(song.audio, 500)
   const playable = clean.provider === 'youtube' ? clean.videoId : clean.audio
   return playable ? clean : null
+}
+
+// ---------- playback helpers ----------
+function startSong(s, song, addedBy) {
+  s.song = song
+  s.addedBy = addedBy
+  s.playId += 1
+  s.position = 0
+  s.isPlaying = true
+  s.ended = false
+  s.updatedAt = Date.now()
+}
+
+function pushHistory(s) {
+  if (!s.song) return
+  s.history.push({ song: s.song, addedBy: s.addedBy })
+  if (s.history.length > MAX_HISTORY) s.history.shift()
+}
+
+// Go to the next queued song, or stop if the queue is empty
+function advance(s) {
+  const next = s.queue.shift()
+  if (next) {
+    pushHistory(s)
+    startSong(s, next.song, next.addedBy)
+  } else if (s.song) {
+    s.isPlaying = false
+    s.ended = true
+    s.position = 0
+    s.updatedAt = Date.now()
+  }
+}
+
+// Restart the song if it's been playing a few seconds, otherwise go back one
+function previous(s) {
+  if (!s.song) return false
+  if (currentPosition(s) > 3 || s.history.length === 0) {
+    s.position = 0
+    s.isPlaying = true
+    s.ended = false
+    s.updatedAt = Date.now()
+    return
+  }
+  const prev = s.history.pop()
+  s.queue.unshift({ qid: randomUUID(), song: s.song, addedBy: s.addedBy })
+  startSong(s, prev.song, prev.addedBy)
 }
 
 export function registerRoomSockets(io) {
@@ -129,31 +186,36 @@ export function registerRoomSockets(io) {
       }
     })
 
-    // Wraps a playback handler: update state, then broadcast to the room
+    // Wraps a handler: update state, then broadcast to the room.
+    // Return false from the handler to skip the broadcast (nothing changed).
     const control =
       (update) =>
       (payload = {}) => {
         const code = socket.data.code
         const state = code && rooms.get(code)
-        if (!state) return
-        update(state, payload)
+        const who = state && state.members.get(socket.id)
+        if (!state || !who) return
+        if (update(state, payload || {}, who) === false) return
         io.to(code).emit('playback:state', publicState(state))
       }
 
+    // "Play now": replaces the current song immediately
     socket.on(
       'playback:setSong',
-      control((s, { song }) => {
+      control((s, { song }, who) => {
         const clean = cleanSong(song)
-        if (!clean) return
-        Object.assign(s, { song: clean, position: 0, isPlaying: true, updatedAt: Date.now() })
+        if (!clean) return false
+        pushHistory(s)
+        startSong(s, clean, who.name)
       })
     )
 
     socket.on(
       'playback:play',
       control((s) => {
-        if (s.isPlaying || !s.song) return
+        if (s.isPlaying || !s.song) return false
         s.isPlaying = true
+        s.ended = false
         s.updatedAt = Date.now()
       })
     )
@@ -170,9 +232,58 @@ export function registerRoomSockets(io) {
     socket.on(
       'playback:seek',
       control((s, { position }) => {
-        if (!Number.isFinite(position)) return
+        if (!Number.isFinite(position)) return false
         s.position = Math.max(0, position)
         s.updatedAt = Date.now()
+      })
+    )
+
+    socket.on('playback:next', control((s) => (s.song ? advance(s) : false)))
+    socket.on('playback:prev', control((s) => previous(s)))
+
+    // Every client reports when its player finishes; only the first report counts
+    socket.on(
+      'playback:ended',
+      control((s, { playId }) => {
+        if (playId !== s.playId || !s.isPlaying) return false
+        advance(s)
+      })
+    )
+
+    // ---------- queue ----------
+    socket.on(
+      'queue:add',
+      control((s, { song }, who) => {
+        const clean = cleanSong(song)
+        if (!clean) return false
+        // Nothing playing (or the last song finished): start it right away
+        if (!s.song || s.ended) {
+          pushHistory(s)
+          startSong(s, clean, who.name)
+          return
+        }
+        if (s.queue.length >= MAX_QUEUE) return false
+        s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
+      })
+    )
+
+    socket.on(
+      'queue:remove',
+      control((s, { qid }) => {
+        const before = s.queue.length
+        s.queue = s.queue.filter((q) => q.qid !== qid)
+        if (s.queue.length === before) return false
+      })
+    )
+
+    socket.on(
+      'queue:move',
+      control((s, { qid, direction }) => {
+        if (direction !== -1 && direction !== 1) return false
+        const i = s.queue.findIndex((q) => q.qid === qid)
+        const j = i + direction
+        if (i === -1 || j < 0 || j >= s.queue.length) return false
+        ;[s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]
       })
     )
 

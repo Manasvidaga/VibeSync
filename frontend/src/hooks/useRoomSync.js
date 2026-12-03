@@ -76,11 +76,17 @@ export function useRoomSync({ code, userId, name }) {
 
   const getOffset = useCallback(() => offsetRef.current, [])
 
-  const actions = {
-    setSong: (song) => socket.emit('playback:setSong', { song }),
+    const actions = {
+    playNow: (song) => socket.emit('playback:setSong', { song }),
+    addToQueue: (song) => socket.emit('queue:add', { song }),
+    removeFromQueue: (qid) => socket.emit('queue:remove', { qid }),
+    moveInQueue: (qid, direction) => socket.emit('queue:move', { qid, direction }),
     play: () => socket.emit('playback:play', {}),
     pause: (position) => socket.emit('playback:pause', { position }),
     seek: (position) => socket.emit('playback:seek', { position }),
+    next: () => socket.emit('playback:next', {}),
+    prev: () => socket.emit('playback:prev', {}),
+    ended: (playId) => socket.emit('playback:ended', { playId }),
   }
 
   return { connected, error, participants, hostId, playback, notices, getOffset, actions }
