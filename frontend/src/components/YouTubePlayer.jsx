@@ -20,21 +20,21 @@ function loadYouTubeAPI() {
   return apiPromise
 }
 
-export default function YouTubePlayer({ videoId, onError }) {
+export default function YouTubePlayer({ onReady, onEnded, onError }) {
   const containerRef = useRef(null)
-  const playerRef = useRef(null)
-  const videoIdRef = useRef(videoId)
+  const onReadyRef = useRef(onReady)
+  const onEndedRef = useRef(onEnded)
   const onErrorRef = useRef(onError)
 
-  // Keep the latest props in refs (updated after render, not during it)
   useEffect(() => {
-    videoIdRef.current = videoId
+    onReadyRef.current = onReady
+    onEndedRef.current = onEnded
     onErrorRef.current = onError
   })
 
-  // Create the player once
   useEffect(() => {
     let cancelled = false
+    let player = null
     const container = containerRef.current
 
     loadYouTubeAPI().then((YT) => {
@@ -42,12 +42,15 @@ export default function YouTubePlayer({ videoId, onError }) {
       const el = document.createElement('div')
       container.appendChild(el)
 
-      playerRef.current = new YT.Player(el, {
+      player = new YT.Player(el, {
         width: '100%',
         height: '100%',
-        videoId: videoIdRef.current,
-        playerVars: { autoplay: 1, playsinline: 1, rel: 0 },
+        playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, modestbranding: 1 },
         events: {
+          onReady: (e) => onReadyRef.current?.(e.target),
+          onStateChange: (e) => {
+            if (e.data === 0) onEndedRef.current?.() // 0 = ended
+          },
           onError: (e) => onErrorRef.current?.(e.data),
         },
       })
@@ -55,16 +58,10 @@ export default function YouTubePlayer({ videoId, onError }) {
 
     return () => {
       cancelled = true
-      playerRef.current?.destroy?.()
-      playerRef.current = null
+      player?.destroy?.()
       if (container) container.innerHTML = ''
     }
   }, [])
 
-  // Load a new video when the song changes
-  useEffect(() => {
-    playerRef.current?.loadVideoById?.(videoId)
-  }, [videoId])
-
-  return <div ref={containerRef} className="h-full w-full" />
+  return <div ref={containerRef} className="absolute inset-0" />
 }

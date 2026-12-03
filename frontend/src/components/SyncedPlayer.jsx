@@ -1,0 +1,200 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import YouTubePlayer from './YouTubePlayer'
+
+const fmt = (s = 0) => {
+  const t = Math.max(0, Math.floor(s))
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+}
+
+// One common interface over the YouTube player and the <audio> element
+function makeEngine(provider, ytPlayer, audioEl) {
+  if (provider === 'youtube' && ytPlayer) {
+    return {
+      load: (song, start, autoplay) => {
+        const args = { videoId: song.videoId, startSeconds: start }
+        if (autoplay) ytPlayer.loadVideoById(args)
+        else ytPlayer.cueVideoById(args)
+      },
+      play: () => ytPlayer.playVideo(),
+      pause: () => ytPlayer.pauseVideo(),
+      seek: (t) => ytPlayer.seekTo(t, true),
+      time: () => ytPlayer.getCurrentTime() || 0,
+      duration: () => ytPlayer.getDuration() || 0,
+      isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()), // playing or buffering
+    }
+  }
+  if (provider === 'jamendo' && audioEl) {
+    return {
+      load: (song, start, autoplay) => {
+        audioEl.src = song.audio
+        audioEl.currentTime = start
+        if (autoplay) audioEl.play().catch(() => {})
+      },
+      play: () => audioEl.play().catch(() => {}),
+      pause: () => audioEl.pause(),
+      seek: (t) => {
+        audioEl.currentTime = t
+      },
+      time: () => audioEl.currentTime || 0,
+      duration: () => (Number.isFinite(audioEl.duration) ? audioEl.duration : 0),
+      isPlaying: () => !audioEl.paused,
+    }
+  }
+  return null
+}
+
+export default function SyncedPlayer({ playback, getOffset, onPlay, onPause, onSeek }) {
+  const song = playback?.song
+  const provider = song?.provider
+
+  const audioRef = useRef(null)
+  const ytRef = useRef(null)
+  const loadedKeyRef = useRef(null)
+  const playbackRef = useRef(playback)
+
+  const [time, setTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [dragging, setDragging] = useState(null)
+  const [error, setError] = useState('')
+
+  // Move the local player to match the server's playback state
+  const apply = useCallback(() => {
+    const state = playbackRef.current
+    const current = state?.song
+    if (!current) return
+
+    // Make sure the other engine is silent
+    if (current.provider !== 'jamendo') audioRef.current?.pause()
+
+    const eng = makeEngine(current.provider, ytRef.current, audioRef.current)
+    if (!eng) return // YouTube player not ready yet; its onReady calls apply again
+
+    const target = state.isPlaying
+      ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
+      : state.position
+    const key = `${current.provider}:${current.id}`
+
+    if (loadedKeyRef.current !== key) {
+      loadedKeyRef.current = key
+      setError('')
+      eng.load(current, Math.max(0, target), state.isPlaying)
+      return
+    }
+
+    if (state.isPlaying) {
+      if (Math.abs(eng.time() - target) > 1.5) eng.seek(Math.max(0, target))
+      if (!eng.isPlaying()) eng.play()
+    } else {
+      if (Math.abs(eng.time() - target) > 0.5) eng.seek(target)
+      eng.pause()
+    }
+  }, [getOffset])
+
+  useEffect(() => {
+    playbackRef.current = playback
+    apply()
+  }, [playback, apply])
+
+  // If the player component is replaced (YouTube <-> Jamendo), force a reload
+  useEffect(() => {
+    return () => {
+      ytRef.current = null
+      loadedKeyRef.current = null
+    }
+  }, [provider])
+
+  // Update the progress bar twice a second
+  useEffect(() => {
+    const id = setInterval(() => {
+      const s = playbackRef.current?.song
+      const eng = s && makeEngine(s.provider, ytRef.current, audioRef.current)
+      if (!eng) return
+      setTime(eng.time())
+      setDuration(eng.duration() || s.duration || 0)
+    }, 500)
+    return () => clearInterval(id)
+  }, [])
+
+  const handleEnded = useCallback(() => onPause(0), [onPause])
+
+  const commitSeek = () => {
+    if (dragging === null) return
+    onSeek(dragging)
+    setTime(dragging)
+    setDragging(null)
+  }
+
+  if (!song) {
+    return (
+      <div className="rounded-xl bg-zinc-800 p-8 text-center text-zinc-400">
+        Nothing playing yet. Search for a song below and everyone in the room will hear it.
+      </div>
+    )
+  }
+
+  const shown = dragging ?? time
+
+  return (
+    <div className="overflow-hidden rounded-xl bg-zinc-800">
+      {provider === 'youtube' ? (
+        <div className="relative aspect-video w-full bg-black">
+          <YouTubePlayer
+            onReady={(player) => {
+              ytRef.current = player
+              apply()
+            }}
+            onEnded={handleEnded}
+            onError={() => setError("This video can't be played here. Pick another one.")}
+          />
+        </div>
+      ) : (
+        <img src={song.artwork} alt="" className="h-48 w-full object-cover" />
+      )}
+      <audio ref={audioRef} onEnded={handleEnded} className="hidden" />
+
+      <div className="space-y-3 p-4">
+        <div>
+          <p className="truncate font-semibold">{song.title}</p>
+          <p className="truncate text-sm text-zinc-400">{song.artist}</p>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => (playback.isPlaying ? onPause() : onPlay())}
+            aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+            className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400"
+          >
+            {playback.isPlaying ? '❚❚' : '▶'}
+          </button>
+
+          <span className="w-10 text-right text-xs tabular-nums text-zinc-400">{fmt(shown)}</span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 0}
+            step={1}
+            value={Math.min(shown, duration || 0)}
+            disabled={!duration}
+            onChange={(e) => setDragging(Number(e.target.value))}
+            onPointerUp={commitSeek}
+            onKeyUp={commitSeek}
+            className="flex-1 accent-emerald-500"
+          />
+          <span className="w-10 text-xs tabular-nums text-zinc-400">{fmt(duration)}</span>
+
+          <button
+            onClick={() => apply()}
+            className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
+          >
+            Sync
+          </button>
+        </div>
+
+        {error && <p className="text-sm text-red-400">{error}</p>}
+        <p className="text-xs text-zinc-500">
+          Not hearing anything? Press Sync once, since browsers sometimes block autoplay.
+        </p>
+      </div>
+    </div>
+  )
+}
