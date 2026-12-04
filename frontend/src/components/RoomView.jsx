@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import ChatPanel from './ChatPanel'
 import MusicPanel from './MusicPanel'
 import QueuePanel from './QueuePanel'
+import ReactionLayer from './ReactionLayer'
 import SyncedPlayer from './SyncedPlayer'
 import { useRoomSync } from '../hooks/useRoomSync'
 import { getIdentity } from '../lib/identity'
@@ -9,8 +11,18 @@ import { getIdentity } from '../lib/identity'
 export default function RoomView({ roomCode, name }) {
   const [userId] = useState(() => getIdentity().userId)
   const [copied, setCopied] = useState(false)
-  const { connected, error, participants, hostId, playback, notices, getOffset, actions } =
-    useRoomSync({ code: roomCode, userId, name })
+  const {
+    connected,
+    error,
+    participants,
+    hostId,
+    playback,
+    notices,
+    messages,
+    reactions,
+    getOffset,
+    actions,
+  } = useRoomSync({ code: roomCode, userId, name })
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -64,6 +76,13 @@ export default function RoomView({ roomCode, name }) {
           onEnded={actions.ended}
         />
 
+        <ChatPanel
+          messages={messages}
+          userId={userId}
+          onSend={actions.sendMessage}
+          onReact={actions.sendReaction}
+        />
+
         <QueuePanel
           queue={playback?.queue ?? []}
           onRemove={actions.removeFromQueue}
@@ -73,7 +92,9 @@ export default function RoomView({ roomCode, name }) {
         <MusicPanel onPlayNow={actions.playNow} onAddToQueue={actions.addToQueue} />
       </main>
 
-      <div className="fixed right-4 top-4 space-y-2">
+      <ReactionLayer reactions={reactions} />
+
+      <div className="fixed right-4 top-4 z-50 space-y-2">
         {notices.map((n) => (
           <div key={n.id} className="rounded-lg bg-zinc-800 px-4 py-2 text-sm shadow-lg">
             {n.text}
@@ -82,4 +103,4 @@ export default function RoomView({ roomCode, name }) {
       </div>
     </div>
   )
-}
+}   

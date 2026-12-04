@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto'
 import Room from '../models/Room.js'
+import Message from '../models/Message.js'
 
 const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
@@ -110,6 +111,27 @@ function previous(s) {
   startSong(s, prev.song, prev.addedBy)
 }
 
+// ---------- chat helpers ----------
+const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
+
+const toClientMessage = (m) => ({
+  id: String(m._id),
+  userId: m.userId,
+  name: m.name,
+  text: m.text,
+  createdAt: new Date(m.createdAt).getTime(),
+})
+
+// Allow at most `max` events per `windowMs` for this socket
+function rateLimited(socket, key, max, windowMs) {
+  const now = Date.now()
+  const times = (socket.data[key] || []).filter((t) => now - t < windowMs)
+  const limited = times.length >= max
+  if (!limited) times.push(now)
+  socket.data[key] = times
+  return limited
+}
+
 export function registerRoomSockets(io) {
   const sendParticipants = (code, state) =>
     io.to(code).emit('room:participants', {
@@ -174,11 +196,18 @@ export function registerRoomSockets(io) {
         sendParticipants(roomCode, state)
         if (!alreadyHere) socket.to(roomCode).emit('room:notice', `${cleanName} joined`)
 
+               const recent = await Message.find({ roomCode })
+          .sort({ createdAt: -1 })
+          .limit(50)
+          .lean()
+          .catch(() => [])
+
         ack?.({
           ok: true,
           state: publicState(state),
           participants: listParticipants(state),
           hostId: state.hostId,
+          messages: recent.reverse().map(toClientMessage),
         })
       } catch (err) {
         console.error('Join failed:', err.message)
@@ -286,6 +315,47 @@ export function registerRoomSockets(io) {
         ;[s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]
       })
     )
+
+        // ---------- chat ----------
+    socket.on('chat:send', async ({ text } = {}) => {
+      const code = socket.data.code
+      const state = code && rooms.get(code)
+      const who = state && state.members.get(socket.id)
+      if (!who || typeof text !== 'string') return
+
+      const clean = text.trim().slice(0, 500)
+      if (!clean || rateLimited(socket, 'chatTimes', 5, 5000)) return
+
+      let msg = {
+        id: randomUUID(),
+        userId: who.userId,
+        name: who.name,
+        text: clean,
+        createdAt: Date.now(),
+      }
+      try {
+        const doc = await Message.create({
+          roomCode: code,
+          userId: who.userId,
+          name: who.name,
+          text: clean,
+        })
+        msg = toClientMessage(doc)
+      } catch (err) {
+        console.error('Saving message failed:', err.message) // still deliver it live
+      }
+      io.to(code).emit('chat:message', msg)
+    })
+
+    // ---------- reactions ----------
+    socket.on('reaction:send', ({ emoji } = {}) => {
+      const code = socket.data.code
+      const state = code && rooms.get(code)
+      const who = state && state.members.get(socket.id)
+      if (!who || !REACTIONS.includes(emoji)) return
+      if (rateLimited(socket, 'reactTimes', 10, 3000)) return
+      io.to(code).emit('reaction', { id: randomUUID(), emoji, name: who.name })
+    })
 
     socket.on('disconnect', () => leaveRoom(socket))
   })

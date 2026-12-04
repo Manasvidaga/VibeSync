@@ -25,6 +25,8 @@ export function useRoomSync({ code, userId, name }) {
   const [hostId, setHostId] = useState(null)
   const [playback, setPlayback] = useState(null)
   const [notices, setNotices] = useState([])
+  const [messages, setMessages] = useState([])
+  const [reactions, setReactions] = useState([])
   const offsetRef = useRef(0)
 
   useEffect(() => {
@@ -42,6 +44,7 @@ export function useRoomSync({ code, userId, name }) {
         setPlayback(res.state)
         setParticipants(res.participants)
         setHostId(res.hostId)
+        setMessages(res.messages ?? [])
       })
     }
     const onDisconnect = () => setConnected(false)
@@ -55,12 +58,21 @@ export function useRoomSync({ code, userId, name }) {
       setNotices((n) => [...n.slice(-3), { id, text }])
       setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 4000)
     }
+    const onMessage = (msg) =>
+      setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
+    const onReaction = (r) => {
+      const item = { ...r, left: 10 + Math.random() * 80 }
+      setReactions((list) => [...list.slice(-30), item])
+      setTimeout(() => setReactions((list) => list.filter((x) => x.id !== r.id)), 3000)
+    }
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('room:participants', onParticipants)
     socket.on('playback:state', onState)
     socket.on('room:notice', onNotice)
+    socket.on('chat:message', onMessage)
+    socket.on('reaction', onReaction)
     socket.connect()
 
     return () => {
@@ -70,13 +82,15 @@ export function useRoomSync({ code, userId, name }) {
       socket.off('room:participants', onParticipants)
       socket.off('playback:state', onState)
       socket.off('room:notice', onNotice)
+      socket.off('chat:message', onMessage)
+      socket.off('reaction', onReaction)
       socket.disconnect()
     }
   }, [code, userId, name])
 
   const getOffset = useCallback(() => offsetRef.current, [])
 
-    const actions = {
+  const actions = {
     playNow: (song) => socket.emit('playback:setSong', { song }),
     addToQueue: (song) => socket.emit('queue:add', { song }),
     removeFromQueue: (qid) => socket.emit('queue:remove', { qid }),
@@ -87,7 +101,20 @@ export function useRoomSync({ code, userId, name }) {
     next: () => socket.emit('playback:next', {}),
     prev: () => socket.emit('playback:prev', {}),
     ended: (playId) => socket.emit('playback:ended', { playId }),
+    sendMessage: (text) => socket.emit('chat:send', { text }),
+    sendReaction: (emoji) => socket.emit('reaction:send', { emoji }),
   }
 
-  return { connected, error, participants, hostId, playback, notices, getOffset, actions }
+  return {
+    connected,
+    error,
+    participants,
+    hostId,
+    playback,
+    notices,
+    messages,
+    reactions,
+    getOffset,
+    actions,
+  }
 }
