@@ -24,6 +24,8 @@ function newState(room) {
     history: [], // previously played: { song, addedBy }
     members: new Map(), // socket.id -> { userId, name, isHost }
     banned: new Set(), // userIds removed by the host
+    granted: new Set(), // userIds the host allowed to control playback
+    requests: new Set(), // userIds currently asking for control
     cleanupTimer: null,
   }
 }
@@ -50,12 +52,16 @@ const listParticipants = (s) => {
       userId: m.userId,
       name: m.name,
       isHost: m.isHost || prev?.isHost || false,
+      granted: s.granted.has(m.userId),
+      requested: s.requests.has(m.userId),
     })
   }
   return [...byUser.values()]
 }
 
 const hasUser = (s, userId) => [...s.members.values()].some((m) => m.userId === userId)
+const canPlayback = (s, who) =>
+  who.isHost || s.controlMode === 'everyone' || s.granted.has(who.userId)
 
 const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : undefined)
 
@@ -149,6 +155,7 @@ function rateLimited(socket, key, max, windowMs) {
   return limited
 }
 
+
 export function registerRoomSockets(io) {
   const sendParticipants = (code, state) =>
     io.to(code).emit('room:participants', { participants: listParticipants(state) })
@@ -172,10 +179,11 @@ export function registerRoomSockets(io) {
       return
     }
 
-    sendParticipants(code, state)
     if (user && !hasUser(state, user.userId)) {
+      state.requests.delete(user.userId)
       io.to(code).emit('room:notice', `${user.name} left`)
     }
+    sendParticipants(code, state)
   }
 
   io.on('connection', (socket) => {
@@ -253,7 +261,7 @@ export function registerRoomSockets(io) {
         const { code, state, who } = context()
         if (!state || !who) return
         if (perm === 'host' && !who.isHost) return
-        if (perm === 'playback' && !who.isHost && state.controlMode === 'host') return
+        if (perm === 'playback' && !canPlayback(state, who)) return
         if (update(state, payload || {}, who) === false) return
         io.to(code).emit('playback:state', publicState(state))
       }
@@ -377,8 +385,54 @@ export function registerRoomSockets(io) {
       if (!removedName) return
 
       state.banned.add(targetId)
+      state.granted.delete(targetId)
+      state.requests.delete(targetId)
       sendParticipants(code, state)
       io.to(code).emit('room:notice', `${removedName} was removed`)
+    })
+
+        // ---------- permission requests and grants ----------
+    const notifyUser = (state, userId, text) => {
+      for (const [sid, m] of state.members) {
+        if (m.userId === userId) io.to(sid).emit('room:notice', text)
+      }
+    }
+
+    socket.on('control:request', () => {
+      const { code, state, who } = context()
+      if (!who || canPlayback(state, who) || state.requests.has(who.userId)) return
+      if (rateLimited(socket, 'requestTimes', 3, 30000)) return
+      state.requests.add(who.userId)
+      sendParticipants(code, state)
+      for (const [sid, m] of state.members) {
+        if (m.isHost) io.to(sid).emit('room:notice', `${who.name} is asking for playback control`)
+      }
+    })
+
+    socket.on('control:grant', ({ userId: targetId } = {}) => {
+      const { code, state, who } = context()
+      if (!who?.isHost || typeof targetId !== 'string' || !hasUser(state, targetId)) return
+      state.granted.add(targetId)
+      state.requests.delete(targetId)
+      sendParticipants(code, state)
+      notifyUser(state, targetId, 'The host gave you playback control 🎛️')
+    })
+
+    socket.on('control:revoke', ({ userId: targetId } = {}) => {
+      const { code, state, who } = context()
+      if (!who?.isHost || typeof targetId !== 'string') return
+      if (!state.granted.delete(targetId)) return
+      state.requests.delete(targetId)
+      sendParticipants(code, state)
+      notifyUser(state, targetId, 'The host took back your playback control')
+    })
+
+    socket.on('control:deny', ({ userId: targetId } = {}) => {
+      const { code, state, who } = context()
+      if (!who?.isHost || typeof targetId !== 'string') return
+      if (!state.requests.delete(targetId)) return
+      sendParticipants(code, state)
+      notifyUser(state, targetId, 'The host declined your request')
     })
 
     // ---------- chat ----------

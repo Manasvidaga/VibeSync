@@ -140,6 +140,10 @@ export function useRoomSync({ code, userId, name, hostToken }) {
     deleteMessage: (id) => socket.emit('chat:delete', { id }),
     kick: (targetUserId) => socket.emit('participant:kick', { userId: targetUserId }),
     setControlMode: (mode) => socket.emit('room:setControlMode', { mode }),
+    requestControl: () => socket.emit('control:request'),
+    grantControl: (targetUserId) => socket.emit('control:grant', { userId: targetUserId }),
+    revokeControl: (targetUserId) => socket.emit('control:revoke', { userId: targetUserId }),
+    denyControl: (targetUserId) => socket.emit('control:deny', { userId: targetUserId }),
   }
 
   return {

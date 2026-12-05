@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import ChatPanel from './ChatPanel'
+import ControlPanel from './ControlPanel'
 import MusicPanel from './MusicPanel'
 import QueuePanel from './QueuePanel'
 import ReactionLayer from './ReactionLayer'
@@ -26,8 +27,9 @@ export default function RoomView({ roomCode, name }) {
     actions,
   } = useRoomSync({ code: roomCode, userId, name, hostToken })
 
+  const me = participants.find((p) => p.userId === userId)
   const hostOnly = playback?.controlMode === 'host'
-  const canControl = isHost || !hostOnly
+  const canControl = isHost || !hostOnly || Boolean(me?.granted)
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -84,6 +86,8 @@ export default function RoomView({ roomCode, name }) {
               {p.name}
               {p.userId === userId && ' (you)'}
               {p.isHost && ' · host'}
+              {hostOnly && p.granted && <span title="Can control playback">🎛️</span>}
+              {p.requested && <span title="Asking for control">✋</span>}
               {isHost && p.userId !== userId && (
                 <button
                   onClick={() => kick(p)}
@@ -97,32 +101,41 @@ export default function RoomView({ roomCode, name }) {
           ))}
         </div>
 
-        {isHost ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="text-zinc-400">Who controls playback:</span>
-            {[
-              ['everyone', 'Everyone'],
-              ['host', 'Only me'],
-            ].map(([mode, label]) => (
-              <button
-                key={mode}
-                onClick={() => actions.setControlMode(mode)}
-                className={`rounded-full px-3 py-1 font-medium ${
-                  (playback?.controlMode ?? 'everyone') === mode
-                    ? 'bg-emerald-500 text-black'
-                    : 'bg-zinc-800 text-zinc-300 hover:bg-zinc-700'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+        {isHost && (
+          <ControlPanel
+            participants={participants}
+            userId={userId}
+            controlMode={playback?.controlMode}
+            onSetMode={actions.setControlMode}
+            onGrant={actions.grantControl}
+            onRevoke={actions.revokeControl}
+            onDeny={actions.denyControl}
+          />
+        )}
+
+        {!isHost && hostOnly && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-zinc-800 p-3 text-sm">
+            {me?.granted ? (
+              <p className="text-emerald-400">The host gave you playback control. 🎛️</p>
+            ) : (
+              <>
+                <p className="text-amber-400">
+                  Only the host and people they allow can control playback. You can still add songs
+                  to the queue.
+                </p>
+                {me?.requested ? (
+                  <span className="text-zinc-400">Request sent ✓ waiting for the host</span>
+                ) : (
+                  <button
+                    onClick={actions.requestControl}
+                    className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-black hover:bg-emerald-400"
+                  >
+                    ✋ Ask for control
+                  </button>
+                )}
+              </>
+            )}
           </div>
-        ) : (
-          hostOnly && (
-            <p className="text-sm text-amber-400">
-              Only the host can control playback right now. You can still add songs to the queue.
-            </p>
-          )
         )}
 
         <SyncedPlayer
