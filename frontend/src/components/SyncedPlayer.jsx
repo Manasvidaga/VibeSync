@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useRef, useState } from 'react'
 import YouTubePlayer from './YouTubePlayer'
 
@@ -21,7 +20,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
       seek: (t) => ytPlayer.seekTo(t, true),
       time: () => ytPlayer.getCurrentTime() || 0,
       duration: () => ytPlayer.getDuration() || 0,
-      isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()),
+      isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()), // playing or buffering
     }
   }
   if (provider === 'jamendo' && audioEl) {
@@ -67,6 +66,23 @@ export default function SyncedPlayer({
   const [duration, setDuration] = useState(0)
   const [dragging, setDragging] = useState(null)
   const [error, setError] = useState('')
+  const [showVideo, setShowVideo] = useState(() => {
+    try {
+      return localStorage.getItem('together:showVideo') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleVideo = () => {
+    const next = !showVideo
+    setShowVideo(next)
+    try {
+      localStorage.setItem('together:showVideo', next ? '1' : '0')
+    } catch {
+      // storage unavailable, the choice just won't be remembered
+    }
+  }
 
   // Move the local player to match the server's playback state
   const apply = useCallback(() => {
@@ -78,12 +94,12 @@ export default function SyncedPlayer({
     if (current.provider !== 'jamendo') audioRef.current?.pause()
 
     const eng = makeEngine(current.provider, ytRef.current, audioRef.current)
-    if (!eng) return
+    if (!eng) return // YouTube player not ready yet; its onReady calls apply again
 
     const target = state.isPlaying
       ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
       : state.position
-    const key = String(state.playId)
+    const key = String(state.playId) // changes every time a song starts
 
     if (loadedKeyRef.current !== key) {
       loadedKeyRef.current = key
@@ -127,10 +143,7 @@ export default function SyncedPlayer({
   }, [])
 
   // Tell the server this song finished (it ignores duplicates)
-  const handleEnded = useCallback(
-    () => onEnded(playbackRef.current?.playId),
-    [onEnded]
-  )
+  const handleEnded = useCallback(() => onEnded(playbackRef.current?.playId), [onEnded])
 
   const commitSeek = () => {
     if (dragging === null) return
@@ -149,98 +162,106 @@ export default function SyncedPlayer({
 
   const shown = dragging ?? time
   const upNext = playback.queue?.[0]
+  const isYouTube = provider === 'youtube'
+  const expanded = isYouTube && showVideo
 
   return (
-    <div className="overflow-hidden rounded-xl bg-zinc-800">
-      {provider === 'youtube' ? (
-        <div className="relative aspect-video w-full bg-black">
-          <YouTubePlayer
-            onReady={(player) => {
-              ytRef.current = player
-              apply()
-            }}
-            onEnded={handleEnded}
-            onError={() => setError("This video can't be played here. Press Next or pick another.")}
-          />
-        </div>
-      ) : (
-        <img src={song.artwork} alt="" className="h-48 w-full object-cover" />
-      )}
-      <audio ref={audioRef} onEnded={handleEnded} className="hidden" />
+    <div className="rounded-xl bg-zinc-800 p-4">
+      <div className={`flex gap-4 ${expanded ? 'flex-col' : 'flex-col sm:flex-row sm:items-center'}`}>
+        {/* YouTube's player always stays visible (it must be at least 200x200) */}
+        {isYouTube ? (
+          <div
+            className={`relative shrink-0 overflow-hidden rounded-lg bg-black ${
+              expanded ? 'aspect-video w-full' : 'h-[200px] w-[200px]'
+            }`}
+          >
+            <YouTubePlayer
+              onReady={(player) => {
+                ytRef.current = player
+                apply()
+              }}
+              onEnded={handleEnded}
+              onError={() => setError("This video can't be played here. Press Next or pick another.")}
+            />
+          </div>
+        ) : (
+          <img src={song.artwork} alt="" className="h-28 w-28 shrink-0 rounded-lg object-cover" />
+        )}
+        <audio ref={audioRef} onEnded={handleEnded} className="hidden" />
 
-      <div className="space-y-3 p-4">
-        <div>
-          <p className="truncate font-semibold">{song.title}</p>
-          <p className="truncate text-sm text-zinc-400">
-            {song.artist}
-            {playback.addedBy ? ` · added by ${playback.addedBy}` : ''}
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <p className="truncate font-semibold">{song.title}</p>
+            <p className="truncate text-sm text-zinc-400">
+              {song.artist}
+              {playback.addedBy ? ` · added by ${playback.addedBy}` : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={onPrev}
+              disabled={!canControl}
+              aria-label="Previous"
+              className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
+            >
+              ⏮
+            </button>
+            <button
+              onClick={() => (playback.isPlaying ? onPause() : onPlay())}
+              disabled={!canControl}
+              aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+              className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
+            >
+              {playback.isPlaying ? '❚❚' : '▶'}
+            </button>
+            <button
+              onClick={onNext}
+              disabled={!canControl}
+              aria-label="Next"
+              className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
+            >
+              ⏭
+            </button>
+
+            <button
+              onClick={() => apply()}
+              className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
+            >
+              Sync
+            </button>
+            {isYouTube && (
+              <button
+                onClick={toggleVideo}
+                className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
+              >
+                {showVideo ? '🎧 Compact' : '🎬 Show video'}
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="w-10 text-right text-xs tabular-nums text-zinc-400">{fmt(shown)}</span>
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={1}
+              value={Math.min(shown, duration || 0)}
+              disabled={!duration || !canControl}
+              onChange={(e) => setDragging(Number(e.target.value))}
+              onPointerUp={commitSeek}
+              onKeyUp={commitSeek}
+              className="min-w-0 flex-1 accent-emerald-500"
+            />
+            <span className="w-10 text-xs tabular-nums text-zinc-400">{fmt(duration)}</span>
+          </div>
+
+          {error && <p className="text-sm text-red-400">{error}</p>}
+          <p className="truncate text-xs text-zinc-500">
+            {upNext ? `Up next: ${upNext.song.title}` : 'Queue is empty. Add songs below.'}
           </p>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onPrev}
-            disabled={!canControl}
-            aria-label="Previous"
-            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
-          >
-            ⏮
-          </button>
-
-          <button
-            onClick={() => (playback.isPlaying ? onPause() : onPlay())}
-            disabled={!canControl}
-            aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-            className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
-          >
-            {playback.isPlaying ? '❚❚' : '▶'}
-          </button>
-
-          <button
-            onClick={onNext}
-            disabled={!canControl}
-            aria-label="Next"
-            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
-          >
-            ⏭
-          </button>
-
-          <span className="w-10 text-right text-xs tabular-nums text-zinc-400">
-            {fmt(shown)}
-          </span>
-
-          <input
-            type="range"
-            min={0}
-            max={duration || 0}
-            step={1}
-            value={Math.min(shown, duration || 0)}
-            disabled={!duration || !canControl}
-            onChange={(e) => setDragging(Number(e.target.value))}
-            onPointerUp={commitSeek}
-            onKeyUp={commitSeek}
-            className="min-w-0 flex-1 accent-emerald-500"
-          />
-
-          <span className="w-10 text-xs tabular-nums text-zinc-400">
-            {fmt(duration)}
-          </span>
-
-          <button
-            onClick={() => apply()}
-            className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
-          >
-            Sync
-          </button>
-        </div>
-
-        {error && <p className="text-sm text-red-400">{error}</p>}
-
-        <p className="truncate text-xs text-zinc-500">
-          {upNext
-            ? `Up next: ${upNext.song.title}`
-            : 'Queue is empty. Add songs below.'}
-        </p>
       </div>
     </div>
   )
