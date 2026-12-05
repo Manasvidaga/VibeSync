@@ -1,4 +1,4 @@
-export default function QueuePanel({ queue, onRemove, onMove }) {
+export default function QueuePanel({ queue, onRemove, onMove, canControl = true }) {
   return (
     <section>
       <h2 className="mb-2 text-lg font-semibold">Up next ({queue.length})</h2>
@@ -20,7 +20,7 @@ export default function QueuePanel({ queue, onRemove, onMove }) {
               </div>
               <button
                 onClick={() => onMove(item.qid, -1)}
-                disabled={i === 0}
+                disabled={!canControl || i === 0}
                 aria-label="Move up"
                 className="rounded bg-zinc-700 px-2 py-1 text-xs hover:bg-zinc-600 disabled:opacity-30"
               >
@@ -28,7 +28,7 @@ export default function QueuePanel({ queue, onRemove, onMove }) {
               </button>
               <button
                 onClick={() => onMove(item.qid, 1)}
-                disabled={i === queue.length - 1}
+                disabled={!canControl || i === queue.length - 1}
                 aria-label="Move down"
                 className="rounded bg-zinc-700 px-2 py-1 text-xs hover:bg-zinc-600 disabled:opacity-30"
               >
@@ -36,8 +36,9 @@ export default function QueuePanel({ queue, onRemove, onMove }) {
               </button>
               <button
                 onClick={() => onRemove(item.qid)}
+                disabled={!canControl}
                 aria-label="Remove"
-                className="rounded bg-zinc-700 px-2 py-1 text-xs hover:bg-red-500"
+                className="rounded bg-zinc-700 px-2 py-1 text-xs hover:bg-red-500 disabled:opacity-30"
               >
                 ✕
               </button>

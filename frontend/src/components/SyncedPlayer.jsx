@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useRef, useState } from 'react'
 import YouTubePlayer from './YouTubePlayer'
 
@@ -20,7 +21,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
       seek: (t) => ytPlayer.seekTo(t, true),
       time: () => ytPlayer.getCurrentTime() || 0,
       duration: () => ytPlayer.getDuration() || 0,
-      isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()), // playing or buffering
+      isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()),
     }
   }
   if (provider === 'jamendo' && audioEl) {
@@ -46,6 +47,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
 export default function SyncedPlayer({
   playback,
   getOffset,
+  canControl = true,
   onPlay,
   onPause,
   onSeek,
@@ -76,12 +78,12 @@ export default function SyncedPlayer({
     if (current.provider !== 'jamendo') audioRef.current?.pause()
 
     const eng = makeEngine(current.provider, ytRef.current, audioRef.current)
-    if (!eng) return // YouTube player not ready yet; its onReady calls apply again
+    if (!eng) return
 
     const target = state.isPlaying
       ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
       : state.position
-    const key = String(state.playId) // changes every time a song starts
+    const key = String(state.playId)
 
     if (loadedKeyRef.current !== key) {
       loadedKeyRef.current = key
@@ -125,7 +127,10 @@ export default function SyncedPlayer({
   }, [])
 
   // Tell the server this song finished (it ignores duplicates)
-  const handleEnded = useCallback(() => onEnded(playbackRef.current?.playId), [onEnded])
+  const handleEnded = useCallback(
+    () => onEnded(playbackRef.current?.playId),
+    [onEnded]
+  )
 
   const commitSeek = () => {
     if (dragging === null) return
@@ -175,40 +180,51 @@ export default function SyncedPlayer({
         <div className="flex items-center gap-2">
           <button
             onClick={onPrev}
+            disabled={!canControl}
             aria-label="Previous"
-            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600"
+            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
           >
             ⏮
           </button>
+
           <button
             onClick={() => (playback.isPlaying ? onPause() : onPlay())}
+            disabled={!canControl}
             aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-            className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400"
+            className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
           >
             {playback.isPlaying ? '❚❚' : '▶'}
           </button>
+
           <button
             onClick={onNext}
+            disabled={!canControl}
             aria-label="Next"
-            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600"
+            className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
           >
             ⏭
           </button>
 
-          <span className="w-10 text-right text-xs tabular-nums text-zinc-400">{fmt(shown)}</span>
+          <span className="w-10 text-right text-xs tabular-nums text-zinc-400">
+            {fmt(shown)}
+          </span>
+
           <input
             type="range"
             min={0}
             max={duration || 0}
             step={1}
             value={Math.min(shown, duration || 0)}
-            disabled={!duration}
+            disabled={!duration || !canControl}
             onChange={(e) => setDragging(Number(e.target.value))}
             onPointerUp={commitSeek}
             onKeyUp={commitSeek}
             className="min-w-0 flex-1 accent-emerald-500"
           />
-          <span className="w-10 text-xs tabular-nums text-zinc-400">{fmt(duration)}</span>
+
+          <span className="w-10 text-xs tabular-nums text-zinc-400">
+            {fmt(duration)}
+          </span>
 
           <button
             onClick={() => apply()}
@@ -219,12 +235,13 @@ export default function SyncedPlayer({
         </div>
 
         {error && <p className="text-sm text-red-400">{error}</p>}
+
         <p className="truncate text-xs text-zinc-500">
           {upNext
             ? `Up next: ${upNext.song.title}`
             : 'Queue is empty. Add songs below.'}
-        </p>    
+        </p>
       </div>
     </div>
   )
-}   
+}

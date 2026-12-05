@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { getIdentity, saveName } from '../lib/identity'
+import { getIdentity, saveName, saveHostToken } from '../lib/identity'
 
 const API = 'http://localhost:5000'
 
@@ -20,6 +20,7 @@ export default function Home() {
       saveName(name.trim())
       const { userId } = getIdentity()
       const { data } = await axios.post(`${API}/api/rooms`, { name: name.trim(), userId })
+      saveHostToken(data.code, data.hostToken)
       navigate(`/room/${data.code}`)
     } catch {
       setError('Could not create the room. Is the backend running?')

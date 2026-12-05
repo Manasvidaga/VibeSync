@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from 'react'
 
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
@@ -5,7 +6,7 @@ const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
 const timeOf = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-export default function ChatPanel({ messages, userId, onSend, onReact }) {
+export default function ChatPanel({ messages, userId, isHost, onSend, onReact, onDelete }) {
   const [text, setText] = useState('')
   const listRef = useRef(null)
 
@@ -51,6 +52,15 @@ export default function ChatPanel({ messages, userId, onSend, onReact }) {
             <div key={m.id} className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}>
               <span className="text-xs text-zinc-500">
                 {mine ? 'You' : m.name} · {timeOf(m.createdAt)}
+                {isHost && (
+                  <button
+                    onClick={() => onDelete(m.id)}
+                    aria-label="Delete message"
+                    className="ml-2 text-zinc-500 hover:text-red-400"
+                  >
+                    ✕
+                  </button>
+                )}
               </span>
               <p
                 className={`max-w-[85%] break-words rounded-2xl px-3 py-1.5 text-sm ${

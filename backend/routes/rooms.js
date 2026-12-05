@@ -1,5 +1,5 @@
 import express from 'express'
-import { randomInt } from 'crypto'
+import { randomInt, randomBytes } from 'crypto'
 import Room from '../models/Room.js'
 
 const router = express.Router()
@@ -20,8 +20,14 @@ router.post('/', async (req, res) => {
     for (let i = 0; i < 5; i++) {
       const code = makeCode()
       if (await Room.exists({ code })) continue
-      const room = await Room.create({ code, hostId: userId, hostName: name.trim() })
-      return res.status(201).json({ code: room.code, hostName: room.hostName })
+      const hostToken = randomBytes(24).toString('hex') // secret, only the creator gets it
+      const room = await Room.create({
+        code,
+        hostId: String(userId),
+        hostName: name.trim().slice(0, 24),
+        hostToken,
+      })
+      return res.status(201).json({ code: room.code, hostName: room.hostName, hostToken })
     }
     res.status(500).json({ error: 'Could not generate a room code' })
   } catch (err) {
@@ -30,12 +36,12 @@ router.post('/', async (req, res) => {
   }
 })
 
-// Check that a room exists
+// Check that a room exists (never returns the host token)
 router.get('/:code', async (req, res) => {
   try {
     const room = await Room.findOne({ code: req.params.code.toUpperCase() })
     if (!room) return res.status(404).json({ error: 'Room not found' })
-    res.json({ code: room.code, hostId: room.hostId, hostName: room.hostName })
+    res.json({ code: room.code, hostName: room.hostName })
   } catch (err) {
     console.error('Get room failed:', err.message)
     res.status(500).json({ error: 'Could not load room' })

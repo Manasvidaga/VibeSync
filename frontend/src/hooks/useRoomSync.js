@@ -18,40 +18,48 @@ async function measureClockOffset() {
   return best ? best.offset : 0
 }
 
-export function useRoomSync({ code, userId, name }) {
+export function useRoomSync({ code, userId, name, hostToken }) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
+  const [kicked, setKicked] = useState(false)
   const [participants, setParticipants] = useState([])
-  const [hostId, setHostId] = useState(null)
   const [playback, setPlayback] = useState(null)
   const [notices, setNotices] = useState([])
   const [messages, setMessages] = useState([])
   const [reactions, setReactions] = useState([])
   const offsetRef = useRef(0)
+  const joinRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
+
+    const join = () =>
+      new Promise((resolve) => {
+        socket.emit('room:join', { code, userId, name, hostToken }, (res) => {
+          if (!cancelled) {
+            if (res?.error) {
+              setError(res.error)
+            } else {
+              setError('')
+              setPlayback(res.state)
+              setParticipants(res.participants)
+              setMessages(res.messages ?? [])
+            }
+          }
+          resolve(res)
+        })
+      })
+    joinRef.current = join
 
     // Runs on first connect AND on every automatic reconnect
     const onConnect = async () => {
       setConnected(true)
       offsetRef.current = await measureClockOffset()
       if (cancelled) return
-      socket.emit('room:join', { code, userId, name }, (res) => {
-        if (cancelled) return
-        if (res?.error) return setError(res.error)
-        setError('')
-        setPlayback(res.state)
-        setParticipants(res.participants)
-        setHostId(res.hostId)
-        setMessages(res.messages ?? [])
-      })
+      await join()
     }
     const onDisconnect = () => setConnected(false)
-    const onParticipants = (data) => {
-      setParticipants(data.participants)
-      setHostId(data.hostId)
-    }
+    const onParticipants = (data) => setParticipants(data.participants)
     const onState = (state) => setPlayback(state)
     const onNotice = (text) => {
       const id = crypto.randomUUID()
@@ -60,10 +68,15 @@ export function useRoomSync({ code, userId, name }) {
     }
     const onMessage = (msg) =>
       setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
+    const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
     const onReaction = (r) => {
       const item = { ...r, left: 10 + Math.random() * 80 }
       setReactions((list) => [...list.slice(-30), item])
       setTimeout(() => setReactions((list) => list.filter((x) => x.id !== r.id)), 3000)
+    }
+    const onKicked = () => {
+      setKicked(true)
+      socket.disconnect() // a manual disconnect does not auto-reconnect
     }
 
     socket.on('connect', onConnect)
@@ -72,23 +85,44 @@ export function useRoomSync({ code, userId, name }) {
     socket.on('playback:state', onState)
     socket.on('room:notice', onNotice)
     socket.on('chat:message', onMessage)
+    socket.on('chat:deleted', onDeleted)
     socket.on('reaction', onReaction)
+    socket.on('room:kicked', onKicked)
     socket.connect()
 
     return () => {
       cancelled = true
+      joinRef.current = null
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('room:participants', onParticipants)
       socket.off('playback:state', onState)
       socket.off('room:notice', onNotice)
       socket.off('chat:message', onMessage)
+      socket.off('chat:deleted', onDeleted)
       socket.off('reaction', onReaction)
+      socket.off('room:kicked', onKicked)
       socket.disconnect()
     }
-  }, [code, userId, name])
+  }, [code, userId, name, hostToken])
 
   const getOffset = useCallback(() => offsetRef.current, [])
+
+  // Send with an acknowledgement; rejoin and retry once if the server lost us
+  const send = useCallback(async (event, payload) => {
+    try {
+      let res = await socket.timeout(4000).emitWithAck(event, payload)
+      if (res?.error === 'not_in_room' && joinRef.current) {
+        await joinRef.current()
+        res = await socket.timeout(4000).emitWithAck(event, payload)
+      }
+      return res
+    } catch {
+      return { error: 'timeout' }
+    }
+  }, [])
+
+  const isHost = participants.some((p) => p.userId === userId && p.isHost)
 
   const actions = {
     playNow: (song) => socket.emit('playback:setSong', { song }),
@@ -101,15 +135,19 @@ export function useRoomSync({ code, userId, name }) {
     next: () => socket.emit('playback:next', {}),
     prev: () => socket.emit('playback:prev', {}),
     ended: (playId) => socket.emit('playback:ended', { playId }),
-    sendMessage: (text) => socket.emit('chat:send', { text }),
-    sendReaction: (emoji) => socket.emit('reaction:send', { emoji }),
+    sendMessage: (text) => send('chat:send', { text }),
+    sendReaction: (emoji) => send('reaction:send', { emoji }),
+    deleteMessage: (id) => socket.emit('chat:delete', { id }),
+    kick: (targetUserId) => socket.emit('participant:kick', { userId: targetUserId }),
+    setControlMode: (mode) => socket.emit('room:setControlMode', { mode }),
   }
 
   return {
     connected,
     error,
+    kicked,
+    isHost,
     participants,
-    hostId,
     playback,
     notices,
     messages,

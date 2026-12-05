@@ -5,7 +5,7 @@ const API = 'http://localhost:5000'
 
 const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-export default function MusicPanel({ onPlayNow, onAddToQueue }) {
+export default function MusicPanel({ onPlayNow, onAddToQueue, canControl = true }) {
   const [source, setSource] = useState('youtube')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
@@ -85,7 +85,8 @@ export default function MusicPanel({ onPlayNow, onAddToQueue }) {
               </div>
               <button
                 onClick={() => onPlayNow(song)}
-                className="rounded-lg bg-emerald-500 px-3 py-1 text-sm font-semibold text-black hover:bg-emerald-400"
+                disabled={!canControl}
+                className="rounded-lg bg-emerald-500 px-3 py-1 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-40"
               >
                 Play now
               </button>

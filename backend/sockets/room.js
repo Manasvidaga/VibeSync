@@ -1,4 +1,5 @@
-import { randomUUID } from 'crypto'
+import { randomUUID, timingSafeEqual } from 'crypto'
+import mongoose from 'mongoose'
 import Room from '../models/Room.js'
 import Message from '../models/Message.js'
 
@@ -6,10 +7,12 @@ const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
 const MAX_QUEUE = 50
 const MAX_HISTORY = 20
+const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
 
-function newState(hostId) {
+function newState(room) {
   return {
-    hostId,
+    code: room.code,
+    controlMode: room.controlMode || 'everyone', // 'everyone' | 'host'
     song: null,
     addedBy: null,
     playId: 0, // increases every time a song starts
@@ -19,7 +22,8 @@ function newState(hostId) {
     updatedAt: Date.now(),
     queue: [], // upcoming: { qid, song, addedBy }
     history: [], // previously played: { song, addedBy }
-    members: new Map(), // socket.id -> { userId, name }
+    members: new Map(), // socket.id -> { userId, name, isHost }
+    banned: new Set(), // userIds removed by the host
     cleanupTimer: null,
   }
 }
@@ -35,17 +39,32 @@ const publicState = (s) => ({
   position: currentPosition(s),
   serverTime: Date.now(),
   queue: s.queue,
+  controlMode: s.controlMode,
 })
 
 const listParticipants = (s) => {
   const byUser = new Map()
-  for (const m of s.members.values()) byUser.set(m.userId, m)
+  for (const m of s.members.values()) {
+    const prev = byUser.get(m.userId)
+    byUser.set(m.userId, {
+      userId: m.userId,
+      name: m.name,
+      isHost: m.isHost || prev?.isHost || false,
+    })
+  }
   return [...byUser.values()]
 }
 
 const hasUser = (s, userId) => [...s.members.values()].some((m) => m.userId === userId)
 
 const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : undefined)
+
+function tokenMatches(given, expected) {
+  if (typeof given !== 'string' || typeof expected !== 'string' || !expected) return false
+  const a = Buffer.from(given)
+  const b = Buffer.from(expected)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
 
 // Only accept the fields we expect from clients
 function cleanSong(song) {
@@ -112,8 +131,6 @@ function previous(s) {
 }
 
 // ---------- chat helpers ----------
-const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
-
 const toClientMessage = (m) => ({
   id: String(m._id),
   userId: m.userId,
@@ -134,10 +151,7 @@ function rateLimited(socket, key, max, windowMs) {
 
 export function registerRoomSockets(io) {
   const sendParticipants = (code, state) =>
-    io.to(code).emit('room:participants', {
-      participants: listParticipants(state),
-      hostId: state.hostId,
-    })
+    io.to(code).emit('room:participants', { participants: listParticipants(state) })
 
   function leaveRoom(socket) {
     const code = socket.data.code
@@ -168,7 +182,15 @@ export function registerRoomSockets(io) {
     // Lets clients estimate the difference between their clock and the server's
     socket.on('time:sync', (ack) => ack?.(Date.now()))
 
-    socket.on('room:join', async ({ code, userId, name } = {}, ack) => {
+    // Look up this socket's room, state and member record
+    const context = () => {
+      const code = socket.data.code
+      const state = code && rooms.get(code)
+      const who = state && state.members.get(socket.id)
+      return { code, state, who }
+    }
+
+    socket.on('room:join', async ({ code, userId, name, hostToken } = {}, ack) => {
       try {
         const roomCode = String(code || '').toUpperCase()
         const cleanName = String(name || '').trim().slice(0, 24)
@@ -183,20 +205,26 @@ export function registerRoomSockets(io) {
 
         let state = rooms.get(roomCode)
         if (!state) {
-          state = newState(room.hostId)
+          state = newState(room)
           rooms.set(roomCode, state)
         }
         clearTimeout(state.cleanupTimer)
 
-        const alreadyHere = hasUser(state, String(userId))
+        const uid = String(userId)
+        const isHost = tokenMatches(hostToken, room.hostToken)
+        if (state.banned.has(uid) && !isHost) {
+          return ack?.({ error: 'You were removed from this room by the host.' })
+        }
+
+        const alreadyHere = hasUser(state, uid)
         socket.data.code = roomCode
         socket.join(roomCode)
-        state.members.set(socket.id, { userId: String(userId), name: cleanName })
+        state.members.set(socket.id, { userId: uid, name: cleanName, isHost })
 
         sendParticipants(roomCode, state)
         if (!alreadyHere) socket.to(roomCode).emit('room:notice', `${cleanName} joined`)
 
-               const recent = await Message.find({ roomCode })
+        const recent = await Message.find({ roomCode })
           .sort({ createdAt: -1 })
           .limit(50)
           .lean()
@@ -206,7 +234,6 @@ export function registerRoomSockets(io) {
           ok: true,
           state: publicState(state),
           participants: listParticipants(state),
-          hostId: state.hostId,
           messages: recent.reverse().map(toClientMessage),
         })
       } catch (err) {
@@ -215,15 +242,18 @@ export function registerRoomSockets(io) {
       }
     })
 
-    // Wraps a handler: update state, then broadcast to the room.
+    // Wraps a handler: check permission, update state, broadcast to the room.
+    // perm: 'playback' = host, or everyone when the room allows it
+    //       'host'     = host only
+    //       'anyone'   = any member
     // Return false from the handler to skip the broadcast (nothing changed).
     const control =
-      (update) =>
+      (update, perm = 'playback') =>
       (payload = {}) => {
-        const code = socket.data.code
-        const state = code && rooms.get(code)
-        const who = state && state.members.get(socket.id)
+        const { code, state, who } = context()
         if (!state || !who) return
+        if (perm === 'host' && !who.isHost) return
+        if (perm === 'playback' && !who.isHost && state.controlMode === 'host') return
         if (update(state, payload || {}, who) === false) return
         io.to(code).emit('playback:state', publicState(state))
       }
@@ -276,7 +306,7 @@ export function registerRoomSockets(io) {
       control((s, { playId }) => {
         if (playId !== s.playId || !s.isPlaying) return false
         advance(s)
-      })
+      }, 'anyone')
     )
 
     // ---------- queue ----------
@@ -293,7 +323,7 @@ export function registerRoomSockets(io) {
         }
         if (s.queue.length >= MAX_QUEUE) return false
         s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
-      })
+      }, 'anyone')
     )
 
     socket.on(
@@ -316,15 +346,55 @@ export function registerRoomSockets(io) {
       })
     )
 
-        // ---------- chat ----------
-    socket.on('chat:send', async ({ text } = {}) => {
-      const code = socket.data.code
-      const state = code && rooms.get(code)
-      const who = state && state.members.get(socket.id)
-      if (!who || typeof text !== 'string') return
+    // ---------- host controls ----------
+    socket.on(
+      'room:setControlMode',
+      control((s, { mode }) => {
+        if (!['everyone', 'host'].includes(mode) || s.controlMode === mode) return false
+        s.controlMode = mode
+        Room.updateOne({ code: s.code }, { controlMode: mode }).catch((err) =>
+          console.error('Saving control mode failed:', err.message)
+        )
+      }, 'host')
+    )
+
+    socket.on('participant:kick', ({ userId: targetId } = {}) => {
+      const { code, state, who } = context()
+      if (!who?.isHost || typeof targetId !== 'string' || targetId === who.userId) return
+
+      let removedName = null
+      for (const [sid, m] of [...state.members]) {
+        if (m.userId !== targetId || m.isHost) continue
+        removedName = m.name
+        state.members.delete(sid)
+        const target = io.sockets.sockets.get(sid)
+        if (target) {
+          target.data.code = null
+          target.emit('room:kicked')
+          target.leave(code)
+        }
+      }
+      if (!removedName) return
+
+      state.banned.add(targetId)
+      sendParticipants(code, state)
+      io.to(code).emit('room:notice', `${removedName} was removed`)
+    })
+
+    // ---------- chat ----------
+    socket.on('chat:send', async (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {}
+      const { text } = payload || {}
+      const { code, who } = context()
+
+      if (!who) {
+        console.log('chat:send rejected, socket not in a room:', socket.id)
+        return reply({ error: 'not_in_room' })
+      }
+      if (typeof text !== 'string' || !text.trim()) return reply({ error: 'empty' })
 
       const clean = text.trim().slice(0, 500)
-      if (!clean || rateLimited(socket, 'chatTimes', 5, 5000)) return
+      if (rateLimited(socket, 'chatTimes', 5, 5000)) return reply({ error: 'slow_down' })
 
       let msg = {
         id: randomUUID(),
@@ -345,16 +415,36 @@ export function registerRoomSockets(io) {
         console.error('Saving message failed:', err.message) // still deliver it live
       }
       io.to(code).emit('chat:message', msg)
+      reply({ ok: true })
+    })
+
+    socket.on('chat:delete', async ({ id } = {}) => {
+      const { code, who } = context()
+      if (!who?.isHost || typeof id !== 'string') return
+      try {
+        if (mongoose.isValidObjectId(id)) await Message.deleteOne({ _id: id, roomCode: code })
+      } catch (err) {
+        console.error('Deleting message failed:', err.message)
+        return
+      }
+      io.to(code).emit('chat:deleted', { id })
     })
 
     // ---------- reactions ----------
-    socket.on('reaction:send', ({ emoji } = {}) => {
-      const code = socket.data.code
-      const state = code && rooms.get(code)
-      const who = state && state.members.get(socket.id)
-      if (!who || !REACTIONS.includes(emoji)) return
-      if (rateLimited(socket, 'reactTimes', 10, 3000)) return
+    socket.on('reaction:send', (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {}
+      const { emoji } = payload || {}
+      const { code, who } = context()
+
+      if (!who) {
+        console.log('reaction:send rejected, socket not in a room:', socket.id)
+        return reply({ error: 'not_in_room' })
+      }
+      if (!REACTIONS.includes(emoji)) return reply({ error: 'bad_emoji' })
+      if (rateLimited(socket, 'reactTimes', 10, 3000)) return reply({ error: 'slow_down' })
+
       io.to(code).emit('reaction', { id: randomUUID(), emoji, name: who.name })
+      reply({ ok: true })
     })
 
     socket.on('disconnect', () => leaveRoom(socket))
