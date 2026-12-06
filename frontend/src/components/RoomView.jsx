@@ -1,9 +1,11 @@
-import { Link } from 'react-router-dom'
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import Avatar from './Avatar'
 import ChatPanel from './ChatPanel'
-import ControlPanel from './ControlPanel'
 import LibraryPanel from './LibraryPanel'
+import Logo from './Logo'
 import MusicPanel from './MusicPanel'
+import PeoplePanel from './PeoplePanel'
 import PlaylistPanel from './PlaylistPanel'
 import QueuePanel from './QueuePanel'
 import ReactionLayer from './ReactionLayer'
@@ -13,11 +15,19 @@ import { useFavorites } from '../hooks/useFavorites'
 import { usePlaylists } from '../hooks/usePlaylists'
 import { useRoomSync } from '../hooks/useRoomSync'
 import { songKey } from '../lib/songs'
+import { btnPrimary } from '../lib/ui'
+
+const TABS = [
+  ['search', 'Search'],
+  ['playlists', 'Playlists'],
+  ['mine', 'My music'],
+]
 
 export default function RoomView({ roomCode }) {
   const { user, logout } = useAuth()
   const userId = user.id
   const [copied, setCopied] = useState(false)
+  const [tab, setTab] = useState('search')
   const { favorites, keys: favoriteKeys, toggle: toggleFavorite } = useFavorites()
   const playlistManager = usePlaylists()
   const {
@@ -38,6 +48,7 @@ export default function RoomView({ roomCode }) {
   const me = participants.find((p) => p.userId === userId)
   const hostOnly = playback?.controlMode === 'host'
   const canControl = isHost || !hostOnly || Boolean(me?.granted)
+  const current = playback?.song
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -45,219 +56,203 @@ export default function RoomView({ roomCode }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  const kick = (p) => {
-    if (window.confirm(`Remove ${p.name} from the room?`)) actions.kick(p.userId)
-  }
-
-  if (kicked) {
+  if (kicked || sessionExpired) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-900 text-white">
-        <p className="text-xl">The host removed you from this room.</p>
-        <Link to="/" className="rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-black">
-          Back home
-        </Link>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 text-center">
+        <Logo />
+        <h1 className="font-display text-3xl font-extrabold">
+          {kicked ? 'The host removed you from this room' : 'Your session expired'}
+        </h1>
+        {kicked ? (
+          <Link to="/" className={btnPrimary}>
+            Back to home
+          </Link>
+        ) : (
+          <button onClick={logout} className={btnPrimary}>
+            Log in again
+          </button>
+        )}
       </div>
     )
   }
-
-  if (sessionExpired) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-900 text-white">
-        <p className="text-xl">Your session expired. Please log in again.</p>
-        <button
-          onClick={logout}
-          className="rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-black"
-        >
-          Log in
-        </button>
-      </div>
-    )
-  }
-
-  const current = playback?.song
 
   return (
-    <div className="min-h-screen bg-zinc-900 text-white">
-      <header className="border-b border-zinc-800 p-4">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
-          <div>
-            <Link to="/" className="text-xl font-bold">Together 🎧</Link>
-            <p className="text-sm text-zinc-400">
-              Room <span className="font-mono tracking-widest text-white">{roomCode}</span>
-              <span className={`ml-2 ${connected ? 'text-emerald-400' : 'text-amber-400'}`}>
-                {connected ? '● connected' : '● reconnecting...'}
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 border-b border-line bg-night/85 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <Link to="/" aria-label="VibeSync home">
+            <Logo />
+          </Link>
+
+          <div className="flex items-center gap-3">
+            <span
+              className={`hidden items-center gap-2 text-sm sm:flex ${
+                connected ? 'text-fog' : 'text-amber-300'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${connected ? 'bg-sync' : 'bg-amber-300'}`} />
+              {connected ? 'Connected' : 'Reconnecting…'}
+            </span>
+            <button
+              onClick={copyLink}
+              className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2 text-sm font-medium transition hover:bg-line"
+            >
+              <span className="font-display font-bold tracking-widest">{roomCode}</span>
+              <span className="text-fog sm:hidden">{copied ? 'Copied' : 'Copy'}</span>
+              <span className="hidden text-fog sm:inline">
+                {copied ? 'Link copied' : 'Copy invite link'}
               </span>
-            </p>
+            </button>
+            <Avatar name={user.name} size={32} />
           </div>
-          <button
-            onClick={copyLink}
-            className="rounded-lg bg-zinc-800 px-4 py-2 text-sm font-medium hover:bg-zinc-700"
-          >
-            {copied ? 'Copied!' : 'Copy invite link'}
-          </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-2xl space-y-6 p-6">
-        {error && <p className="text-red-400">{error}</p>}
+      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
+        <div className="min-w-0 space-y-6 lg:col-start-1">
+          {error && (
+            <p role="alert" className="rounded-xl bg-red-500/15 px-4 py-3 text-red-300">
+              {error}
+            </p>
+          )}
 
-        {isHost &&
-          participants
-            .filter((p) => p.requested)
-            .map((p) => (
-              <div
-                key={p.userId}
-                className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
-              >
-                <p>
-                  ✋ <strong>{p.name}</strong> is asking for playback control
-                </p>
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => actions.grantControl(p.userId)}
-                    className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-black hover:bg-emerald-400"
-                  >
-                    Allow
-                  </button>
-                  <button
-                    onClick={() => actions.denyControl(p.userId)}
-                    className="rounded-lg bg-zinc-700 px-3 py-1 hover:bg-zinc-600"
-                  >
-                    Decline
-                  </button>
-                </div>
-              </div>
-            ))}
-
-        <div className="flex flex-wrap gap-2">
-          {participants.map((p) => (
-            <span
-              key={p.userId}
-              className="flex items-center gap-2 rounded-full bg-zinc-800 px-3 py-1 text-sm"
-            >
-              {p.name}
-              {p.userId === userId && ' (you)'}
-              {p.isHost && ' · host'}
-              {hostOnly && p.granted && <span title="Can control playback">🎛️</span>}
-              {p.requested && <span title="Asking for control">✋</span>}
-              {isHost && p.userId !== userId && (
-                <button
-                  onClick={() => kick(p)}
-                  aria-label={`Remove ${p.name}`}
-                  className="text-zinc-500 hover:text-red-400"
+          {isHost &&
+            participants
+              .filter((p) => p.requested)
+              .map((p) => (
+                <div
+                  key={p.userId}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/40 bg-amber-300/10 px-4 py-3"
                 >
-                  ✕
-                </button>
-              )}
-            </span>
-          ))}
+                  <p className="flex items-center gap-2">
+                    <Avatar name={p.name} size={24} />
+                    <span>
+                      <strong>{p.name}</strong> wants to control playback
+                    </span>
+                  </p>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => actions.grantControl(p.userId)}
+                      className="rounded-lg bg-sync px-3 py-1.5 text-sm font-semibold text-night transition hover:brightness-110"
+                    >
+                      Allow
+                    </button>
+                    <button
+                      onClick={() => actions.denyControl(p.userId)}
+                      className="rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+          <SyncedPlayer
+            playback={playback}
+            getOffset={getOffset}
+            canControl={canControl}
+            isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
+            onToggleFavorite={toggleFavorite}
+            playlistTools={playlistManager.tools}
+            onPlay={actions.play}
+            onPause={actions.pause}
+            onSeek={actions.seek}
+            onNext={actions.next}
+            onPrev={actions.prev}
+            onEnded={actions.ended}
+          />
+
+          <QueuePanel
+            queue={playback?.queue ?? []}
+            canControl={canControl}
+            onRemove={actions.removeFromQueue}
+            onMove={actions.moveInQueue}
+          />
         </div>
 
-        {isHost && (
-          <ControlPanel
+        <aside className="space-y-6 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
+          <PeoplePanel
             participants={participants}
             userId={userId}
+            isHost={isHost}
             controlMode={playback?.controlMode}
-            onSetMode={actions.setControlMode}
-            onGrant={actions.grantControl}
-            onRevoke={actions.revokeControl}
-            onDeny={actions.denyControl}
+            me={me}
+            actions={actions}
           />
-        )}
+          <ChatPanel
+            messages={messages}
+            userId={userId}
+            isHost={isHost}
+            onSend={actions.sendMessage}
+            onReact={actions.sendReaction}
+            onDelete={actions.deleteMessage}
+          />
+        </aside>
 
-        {!isHost && hostOnly && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-zinc-800 p-3 text-sm">
-            {me?.granted ? (
-              <p className="text-emerald-400">The host gave you playback control. 🎛️</p>
-            ) : (
-              <>
-                <p className="text-amber-400">
-                  Only the host and people they allow can control playback. You can still add songs
-                  to the queue.
-                </p>
-                {me?.requested ? (
-                  <span className="text-zinc-400">Request sent ✓ waiting for the host</span>
-                ) : (
-                  <button
-                    onClick={actions.requestControl}
-                    className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-black hover:bg-emerald-400"
-                  >
-                    ✋ Ask for control
-                  </button>
-                )}
-              </>
-            )}
+        <div className="min-w-0 lg:col-start-1">
+          <div role="tablist" aria-label="Music" className="mb-5 flex gap-6 border-b border-line">
+            {TABS.map(([id, label]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={`-mb-px border-b-2 pb-3 font-display text-lg font-bold transition ${
+                  tab === id
+                    ? 'border-pulse text-snow'
+                    : 'border-transparent text-fog hover:text-snow'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-        )}
 
-        <SyncedPlayer
-          playback={playback}
-          getOffset={getOffset}
-          canControl={canControl}
-          isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
-          onToggleFavorite={toggleFavorite}
-          playlistTools={playlistManager.tools}
-          onPlay={actions.play}
-          onPause={actions.pause}
-          onSeek={actions.seek}
-          onNext={actions.next}
-          onPrev={actions.prev}
-          onEnded={actions.ended}
-        />
-
-        <ChatPanel
-          messages={messages}
-          userId={userId}
-          isHost={isHost}
-          onSend={actions.sendMessage}
-          onReact={actions.sendReaction}
-          onDelete={actions.deleteMessage}
-        />
-
-        <QueuePanel
-          queue={playback?.queue ?? []}
-          canControl={canControl}
-          onRemove={actions.removeFromQueue}
-          onMove={actions.moveInQueue}
-        />
-
-        <MusicPanel
-          canControl={canControl}
-          favoriteKeys={favoriteKeys}
-          onToggleFavorite={toggleFavorite}
-          onPlayNow={actions.playNow}
-          onAddToQueue={actions.addToQueue}
-          playlistTools={playlistManager.tools}
-        />
-
-        <PlaylistPanel
-          manager={playlistManager}
-          nowPlaying={current}
-          queue={playback?.queue ?? []}
-          canControl={canControl}
-          favoriteKeys={favoriteKeys}
-          onToggleFavorite={toggleFavorite}
-          onPlayNow={actions.playNow}
-          onAddToQueue={actions.addToQueue}
-          onAddManyToQueue={actions.addManyToQueue}
-        />
-
-        <LibraryPanel
-          favorites={favorites}
-          favoriteKeys={favoriteKeys}
-          onToggleFavorite={toggleFavorite}
-          canControl={canControl}
-          onPlayNow={actions.playNow}
-          onAddToQueue={actions.addToQueue}
-          playlistTools={playlistManager.tools}
-        />
+          <div hidden={tab !== 'search'}>
+            <MusicPanel
+              canControl={canControl}
+              favoriteKeys={favoriteKeys}
+              onToggleFavorite={toggleFavorite}
+              onPlayNow={actions.playNow}
+              onAddToQueue={actions.addToQueue}
+              playlistTools={playlistManager.tools}
+            />
+          </div>
+          <div hidden={tab !== 'playlists'}>
+            <PlaylistPanel
+              manager={playlistManager}
+              nowPlaying={current}
+              queue={playback?.queue ?? []}
+              canControl={canControl}
+              favoriteKeys={favoriteKeys}
+              onToggleFavorite={toggleFavorite}
+              onPlayNow={actions.playNow}
+              onAddToQueue={actions.addToQueue}
+              onAddManyToQueue={actions.addManyToQueue}
+            />
+          </div>
+          <div hidden={tab !== 'mine'}>
+            <LibraryPanel
+              favorites={favorites}
+              favoriteKeys={favoriteKeys}
+              onToggleFavorite={toggleFavorite}
+              canControl={canControl}
+              onPlayNow={actions.playNow}
+              onAddToQueue={actions.addToQueue}
+              playlistTools={playlistManager.tools}
+            />
+          </div>
+        </div>
       </main>
 
       <ReactionLayer reactions={reactions} />
 
-      <div className="fixed right-4 top-4 z-50 space-y-2">
+      <div className="fixed right-4 top-20 z-50 space-y-2">
         {notices.map((n) => (
-          <div key={n.id} className="rounded-lg bg-zinc-800 px-4 py-2 text-sm shadow-lg">
+          <div
+            key={n.id}
+            className="rounded-xl border border-line bg-raised px-4 py-2 text-sm shadow-xl"
+          >
             {n.text}
           </div>
         ))}

@@ -1,5 +1,47 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Figtree", ui-sans-serif, system-ui, sans-serif;
+
+  --color-night: #15102b;
+  --color-panel: #1f1840;
+  --color-raised: #2b2358;
+  --color-line: #3a3170;
+  --color-fog: #a9a1d1;
+  --color-snow: #f5f2ff;
+  --color-pulse: #ff5d8f;
+  --color-sync: #4cd7f6;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--color-night);
+  color: var(--color-snow);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-sync);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-pulse);
+  color: var(--color-night);
+}
+
+/* Emoji reactions floating up the screen */
 @keyframes float-up {
   0% {
     opacity: 0;
@@ -16,4 +58,36 @@
 
 .float-up {
   animation: float-up 3s ease-out forwards;
+}
+
+/* Home page: two waves slide into alignment once, then move together */
+@keyframes wave-scroll {
+  to {
+    transform: translateX(-150px);
+  }
+}
+
+@keyframes wave-lock {
+  from {
+    transform: translateX(75px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.wave-scroll {
+  animation: wave-scroll 6s linear infinite;
+}
+
+.wave-lock {
+  animation: wave-lock 2.8s 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wave-scroll,
+  .wave-lock,
+  .float-up {
+    animation: none;
+  }
 }

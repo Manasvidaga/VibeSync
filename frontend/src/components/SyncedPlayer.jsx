@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import YouTubePlayer from './YouTubePlayer'
 import AddToPlaylist from './AddToPlaylist'
+import Avatar from './Avatar'
+import YouTubePlayer from './YouTubePlayer'
+
+const DRIFT = 1.2 // seconds of drift we tolerate before jumping back in line
+const FIX_COOLDOWN_MS = 4000 // wait after a correction so we never fight ourselves
+const STALL_TICKS = 5 // x 500ms of "should be playing but isn't" before asking for a tap
 
 const fmt = (s = 0) => {
   const t = Math.max(0, Math.floor(s))
@@ -22,6 +27,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
       time: () => ytPlayer.getCurrentTime() || 0,
       duration: () => ytPlayer.getDuration() || 0,
       isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()), // playing or buffering
+      settled: () => ytPlayer.getPlayerState() === 1, // actually playing, not buffering
     }
   }
   if (provider === 'jamendo' && audioEl) {
@@ -39,6 +45,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
       time: () => audioEl.currentTime || 0,
       duration: () => (Number.isFinite(audioEl.duration) ? audioEl.duration : 0),
       isPlaying: () => !audioEl.paused,
+      settled: () => !audioEl.paused && audioEl.readyState >= 3,
     }
   }
   return null
@@ -49,8 +56,8 @@ export default function SyncedPlayer({
   getOffset,
   canControl = true,
   isFavorite = false,
-  playlistTools,
   onToggleFavorite,
+  playlistTools,
   onPlay,
   onPause,
   onSeek,
@@ -65,11 +72,14 @@ export default function SyncedPlayer({
   const ytRef = useRef(null)
   const loadedKeyRef = useRef(null)
   const playbackRef = useRef(playback)
+  const stallRef = useRef(0)
+  const lastFixRef = useRef(0)
 
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(0)
   const [dragging, setDragging] = useState(null)
   const [error, setError] = useState('')
+  const [needsTap, setNeedsTap] = useState(false)
   const [showVideo, setShowVideo] = useState(() => {
     try {
       return localStorage.getItem('together:showVideo') === '1'
@@ -88,38 +98,54 @@ export default function SyncedPlayer({
     }
   }
 
+  // Where the room is right now, according to the server's timeline
+  const targetPosition = useCallback(
+    (state) =>
+      state.isPlaying
+        ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
+        : state.position,
+    [getOffset]
+  )
+
   // Move the local player to match the server's playback state
-  const apply = useCallback(() => {
-    const state = playbackRef.current
-    const current = state?.song
-    if (!current) return
+  const apply = useCallback(
+    (force = false) => {
+      const state = playbackRef.current
+      const current = state?.song
+      if (!current) return
 
-    // Make sure the other engine is silent
-    if (current.provider !== 'jamendo') audioRef.current?.pause()
+      // Make sure the other engine is silent
+      if (current.provider !== 'jamendo') audioRef.current?.pause()
 
-    const eng = makeEngine(current.provider, ytRef.current, audioRef.current)
-    if (!eng) return // YouTube player not ready yet; its onReady calls apply again
+      const eng = makeEngine(current.provider, ytRef.current, audioRef.current)
+      if (!eng) return // YouTube player not ready yet; its onReady calls apply again
 
-    const target = state.isPlaying
-      ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
-      : state.position
-    const key = String(state.playId) // changes every time a song starts
+      const target = targetPosition(state)
+      const key = String(state.playId) // changes every time a song starts
 
-    if (loadedKeyRef.current !== key) {
-      loadedKeyRef.current = key
-      setError('')
-      eng.load(current, Math.max(0, target), state.isPlaying)
-      return
-    }
+      if (loadedKeyRef.current !== key) {
+        loadedKeyRef.current = key
+        stallRef.current = 0
+        setError('')
+        setNeedsTap(false)
+        eng.load(current, Math.max(0, target), state.isPlaying)
+        return
+      }
 
-    if (state.isPlaying) {
-      if (Math.abs(eng.time() - target) > 1.5) eng.seek(Math.max(0, target))
-      if (!eng.isPlaying()) eng.play()
-    } else {
-      if (Math.abs(eng.time() - target) > 0.5) eng.seek(target)
-      eng.pause()
-    }
-  }, [getOffset])
+      if (state.isPlaying) {
+        // While buffering, the reported time is stale, so only judge drift once settled
+        if ((force || eng.settled()) && Math.abs(eng.time() - target) > DRIFT) {
+          eng.seek(Math.max(0, target))
+          lastFixRef.current = Date.now()
+        }
+        if (!eng.isPlaying()) eng.play()
+      } else {
+        if (Math.abs(eng.time() - target) > 0.5) eng.seek(target)
+        eng.pause()
+      }
+    },
+    [targetPosition]
+  )
 
   useEffect(() => {
     playbackRef.current = playback
@@ -134,17 +160,54 @@ export default function SyncedPlayer({
     }
   }, [provider])
 
-  // Update the progress bar twice a second
+  // Browsers throttle background tabs, so catch up the moment the tab is visible again
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') apply(true)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [apply])
+
+  // Twice a second: update the progress bar, correct drift, detect blocked autoplay
   useEffect(() => {
     const id = setInterval(() => {
-      const s = playbackRef.current?.song
+      const state = playbackRef.current
+      const s = state?.song
       const eng = s && makeEngine(s.provider, ytRef.current, audioRef.current)
       if (!eng) return
+
       setTime(eng.time())
       setDuration(eng.duration() || s.duration || 0)
+
+      // Nothing to enforce while paused or before this song has been loaded
+      if (!state.isPlaying || loadedKeyRef.current !== String(state.playId)) {
+        stallRef.current = 0
+        setNeedsTap(false)
+        return
+      }
+
+      // Should be playing but isn't: retry, and after a few seconds ask for a tap
+      if (!eng.isPlaying()) {
+        stallRef.current += 1
+        eng.play()
+        if (stallRef.current >= STALL_TICKS) setNeedsTap(true)
+        return
+      }
+      stallRef.current = 0
+      setNeedsTap(false)
+
+      // Automatic drift correction
+      if (eng.settled() && Date.now() - lastFixRef.current > FIX_COOLDOWN_MS) {
+        const target = targetPosition(state)
+        if (Math.abs(eng.time() - target) > DRIFT) {
+          lastFixRef.current = Date.now()
+          eng.seek(Math.max(0, target))
+        }
+      }
     }, 500)
     return () => clearInterval(id)
-  }, [])
+  }, [targetPosition])
 
   // Tell the server this song finished (it ignores duplicates)
   const handleEnded = useCallback(() => onEnded(playbackRef.current?.playId), [onEnded])
@@ -158,9 +221,16 @@ export default function SyncedPlayer({
 
   if (!song) {
     return (
-      <div className="rounded-xl bg-zinc-800 p-8 text-center text-zinc-400">
-        Nothing playing yet. Search for a song below and everyone in the room will hear it.
-      </div>
+      <section className="flex min-h-72 flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-line bg-panel px-6 py-10 text-center">
+        <svg width="56" height="56" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="12" cy="16" r="9" fill="none" stroke="var(--color-pulse)" strokeWidth="2.5" />
+          <circle cx="20" cy="16" r="9" fill="none" stroke="var(--color-sync)" strokeWidth="2.5" />
+        </svg>
+        <h2 className="font-display text-2xl font-bold">The room is quiet</h2>
+        <p className="max-w-sm text-fog">
+          Pick a song from Search below. It starts for everyone at the same moment.
+        </p>
+      </section>
     )
   }
 
@@ -168,118 +238,202 @@ export default function SyncedPlayer({
   const upNext = playback.queue?.[0]
   const isYouTube = provider === 'youtube'
   const expanded = isYouTube && showVideo
+  const roundBtn =
+    'grid h-11 w-11 place-items-center rounded-full bg-night/60 text-snow transition hover:bg-night disabled:opacity-40'
 
   return (
-    <div className="rounded-xl bg-zinc-800 p-4">
-      <div className={`flex gap-4 ${expanded ? 'flex-col' : 'flex-col sm:flex-row sm:items-center'}`}>
-        {/* YouTube's player always stays visible (it must be at least 200x200) */}
-        {isYouTube ? (
-          <div
-            className={`relative shrink-0 overflow-hidden rounded-lg bg-black ${
-              expanded ? 'aspect-video w-full' : 'h-[200px] w-[200px]'
-            }`}
+    <section className="relative isolate overflow-hidden rounded-3xl border border-line bg-panel">
+      {song.artwork && (
+        <img
+          src={song.artwork}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 h-full w-full scale-150 object-cover opacity-25 blur-3xl"
+        />
+      )}
+
+      <div className="p-5 sm:p-7">
+        {needsTap && !error && (
+          <button
+            onClick={() => apply(true)}
+            className="mb-5 w-full rounded-xl bg-sync px-4 py-3 font-semibold text-night transition hover:brightness-110"
           >
-            <YouTubePlayer
-              onReady={(player) => {
-                ytRef.current = player
-                apply()
-              }}
-              onEnded={handleEnded}
-              onError={() => setError("This video can't be played here. Press Next or pick another.")}
-            />
-          </div>
-        ) : (
-          <img src={song.artwork} alt="" className="h-28 w-28 shrink-0 rounded-lg object-cover" />
+            Tap here to start the sound. Your browser blocked autoplay.
+          </button>
         )}
-        <audio ref={audioRef} onEnded={handleEnded} className="hidden" />
 
-        <div className="min-w-0 flex-1 space-y-3">
-          <div>
-            <p className="truncate font-semibold">{song.title}</p>
-            <p className="truncate text-sm text-zinc-400">
-              {song.artist}
-              {playback.addedBy ? ` · added by ${playback.addedBy}` : ''}
-            </p>
-          </div>
+        <div className={`flex gap-6 ${expanded ? 'flex-col' : 'flex-col sm:flex-row sm:items-end'}`}>
+          {/* YouTube's player always stays visible (it must be at least 200x200) */}
+          {isYouTube ? (
+            <div
+              className={`relative shrink-0 overflow-hidden rounded-2xl bg-black shadow-2xl ${
+                expanded ? 'aspect-video w-full' : 'h-[200px] w-[200px]'
+              }`}
+            >
+              <YouTubePlayer
+                onReady={(player) => {
+                  ytRef.current = player
+                  apply()
+                }}
+                onEnded={handleEnded}
+                onError={() =>
+                  setError("This video can't be played here. Skip it or pick another.")
+                }
+              />
+            </div>
+          ) : (
+            <img
+              src={song.artwork}
+              alt=""
+              className="h-44 w-44 shrink-0 rounded-2xl object-cover shadow-2xl sm:h-52 sm:w-52"
+            />
+          )}
+          <audio ref={audioRef} onEnded={handleEnded} className="hidden" />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={onPrev}
-              disabled={!canControl}
-              aria-label="Previous"
-              className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
-            >
-              ⏮
-            </button>
-            <button
-              onClick={() => (playback.isPlaying ? onPause() : onPlay())}
-              disabled={!canControl}
-              aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-              className="h-10 w-10 shrink-0 rounded-full bg-emerald-500 font-bold text-black hover:bg-emerald-400 disabled:opacity-40"
-            >
-              {playback.isPlaying ? '❚❚' : '▶'}
-            </button>
-            <button
-              onClick={onNext}
-              disabled={!canControl}
-              aria-label="Next"
-              className="h-9 w-9 shrink-0 rounded-full bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40"
-            >
-              ⏭
-            </button>
+          <div className="min-w-0 flex-1 space-y-5">
+            <div>
+              <p className="flex items-center gap-2 text-sm text-fog">
+                {playback.addedBy ? (
+                  <>
+                    <Avatar name={playback.addedBy} size={22} />
+                    <span>Added by {playback.addedBy}</span>
+                  </>
+                ) : (
+                  <span>Now playing</span>
+                )}
+              </p>
+              <h2 className="mt-2 line-clamp-2 font-display text-2xl font-extrabold leading-tight sm:text-3xl">
+                {song.title}
+              </h2>
+              <p className="mt-1 truncate text-fog">{song.artist}</p>
+            </div>
 
-            <button
-              onClick={() => apply()}
-              className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
-            >
-              Sync
-            </button>
-            {onToggleFavorite && (
+            <div className="flex flex-wrap items-center gap-3">
               <button
-                onClick={() => onToggleFavorite(song)}
-                aria-pressed={isFavorite}
-                aria-label={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
-                className={`rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600 ${
-                  isFavorite ? 'text-pink-500' : 'text-zinc-300'
-                }`}
+                onClick={onPrev}
+                disabled={!canControl}
+                aria-label="Previous song"
+                className={roundBtn}
               >
-                {isFavorite ? '♥' : '♡'}
+                <PrevIcon />
               </button>
+              <button
+                onClick={() => (playback.isPlaying ? onPause() : onPlay())}
+                disabled={!canControl}
+                aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+                className="grid h-14 w-14 place-items-center rounded-full bg-pulse text-night shadow-lg shadow-pulse/30 transition hover:brightness-110 active:scale-95 disabled:opacity-40"
+              >
+                {playback.isPlaying ? <PauseIcon /> : <PlayIcon />}
+              </button>
+              <button
+                onClick={onNext}
+                disabled={!canControl}
+                aria-label="Next song"
+                className={roundBtn}
+              >
+                <NextIcon />
+              </button>
+
+              <div className="ml-auto flex items-center gap-2">
+                {onToggleFavorite && (
+                  <button
+                    onClick={() => onToggleFavorite(song)}
+                    aria-pressed={isFavorite}
+                    aria-label={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
+                    className={`grid h-11 w-11 place-items-center rounded-full text-xl transition ${
+                      isFavorite ? 'bg-pulse/20 text-pulse' : 'bg-night/60 text-fog hover:text-snow'
+                    }`}
+                  >
+                    {isFavorite ? '♥' : '♡'}
+                  </button>
+                )}
+                {playlistTools && <AddToPlaylist song={song} tools={playlistTools} />}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center gap-3">
+          <span className="w-11 text-right text-sm tabular-nums text-fog">{fmt(shown)}</span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 0}
+            step={1}
+            value={Math.min(shown, duration || 0)}
+            disabled={!duration || !canControl}
+            onChange={(e) => setDragging(Number(e.target.value))}
+            onPointerUp={commitSeek}
+            onKeyUp={commitSeek}
+            aria-label="Seek"
+            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-pulse disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          <span className="w-11 text-sm tabular-nums text-fog">{fmt(duration)}</span>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="min-w-0 truncate text-fog">
+            {error ? (
+              <span className="text-red-300">{error}</span>
+            ) : upNext ? (
+              `Up next: ${upNext.song.title}`
+            ) : (
+              'The queue is empty.'
             )}
-            {playlistTools && <AddToPlaylist song={song} tools={playlistTools} />}
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => apply(true)}
+              className="rounded-lg bg-night/60 px-3 py-1.5 text-fog transition hover:text-snow"
+            >
+              Re-sync
+            </button>
             {isYouTube && (
               <button
                 onClick={toggleVideo}
-                className="rounded-lg bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600"
+                className="rounded-lg bg-night/60 px-3 py-1.5 text-fog transition hover:text-snow"
               >
-                {showVideo ? '🎧 Compact' : '🎬 Show video'}
+                {showVideo ? 'Compact view' : 'Show video'}
               </button>
             )}
           </div>
-
-          <div className="flex items-center gap-2">
-            <span className="w-10 text-right text-xs tabular-nums text-zinc-400">{fmt(shown)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={1}
-              value={Math.min(shown, duration || 0)}
-              disabled={!duration || !canControl}
-              onChange={(e) => setDragging(Number(e.target.value))}
-              onPointerUp={commitSeek}
-              onKeyUp={commitSeek}
-              className="min-w-0 flex-1 accent-emerald-500"
-            />
-            <span className="w-10 text-xs tabular-nums text-zinc-400">{fmt(duration)}</span>
-          </div>
-
-          {error && <p className="text-sm text-red-400">{error}</p>}
-          <p className="truncate text-xs text-zinc-500">
-            {upNext ? `Up next: ${upNext.song.title}` : 'Queue is empty. Add songs below.'}
-          </p>
         </div>
       </div>
-    </div>
+    </section>
+  )
+}
+
+function PlayIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6" aria-hidden="true">
+      <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.7-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14z" />
+    </svg>
+  )
+}
+
+function PauseIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6" aria-hidden="true">
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  )
+}
+
+function PrevIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+      <path d="M6 5h2v14H6z" />
+      <path d="M20 5.5v13a1 1 0 0 1-1.6.8l-9-6.5a1 1 0 0 1 0-1.6l9-6.5A1 1 0 0 1 20 5.5z" />
+    </svg>
+  )
+}
+
+function NextIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
+      <path d="M16 5h2v14h-2z" />
+      <path d="M4 5.5v13a1 1 0 0 0 1.6.8l9-6.5a1 1 0 0 0 0-1.6l-9-6.5A1 1 0 0 0 4 5.5z" />
+    </svg>
   )
 }
