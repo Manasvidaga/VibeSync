@@ -1,3 +1,4 @@
+
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import ChatPanel from './ChatPanel'
@@ -7,16 +8,19 @@ import QueuePanel from './QueuePanel'
 import ReactionLayer from './ReactionLayer'
 import SyncedPlayer from './SyncedPlayer'
 import { useRoomSync } from '../hooks/useRoomSync'
-import { getIdentity, getHostToken } from '../lib/identity'
+import { useAuth } from '../hooks/useAuth'
 
-export default function RoomView({ roomCode, name }) {
-  const [userId] = useState(() => getIdentity().userId)
-  const [hostToken] = useState(() => getHostToken(roomCode))
+export default function RoomView({ roomCode }) {
+  const { user, logout } = useAuth()
+  const userId = user.id
+
   const [copied, setCopied] = useState(false)
+
   const {
     connected,
     error,
     kicked,
+    sessionExpired,
     isHost,
     participants,
     playback,
@@ -25,7 +29,7 @@ export default function RoomView({ roomCode, name }) {
     reactions,
     getOffset,
     actions,
-  } = useRoomSync({ code: roomCode, userId, name, hostToken })
+  } = useRoomSync({ code: roomCode, userId })
 
   const me = participants.find((p) => p.userId === userId)
   const hostOnly = playback?.controlMode === 'host'
@@ -48,6 +52,20 @@ export default function RoomView({ roomCode, name }) {
         <Link to="/" className="rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-black">
           Back home
         </Link>
+      </div>
+    )
+  }
+
+  if (sessionExpired) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-zinc-900 text-white">
+        <p className="text-xl">Your session expired. Please log in again.</p>
+        <button
+          onClick={logout}
+          className="rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-black"
+        >
+          Log in
+        </button>
       </div>
     )
   }

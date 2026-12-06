@@ -1,7 +1,9 @@
-import { randomUUID, timingSafeEqual } from 'crypto'
+import { randomUUID } from 'crypto'
 import mongoose from 'mongoose'
 import Room from '../models/Room.js'
 import Message from '../models/Message.js'
+import User from '../models/User.js'
+import { verifyToken } from '../lib/auth.js'
 
 const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
@@ -65,12 +67,7 @@ const canPlayback = (s, who) =>
 
 const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : undefined)
 
-function tokenMatches(given, expected) {
-  if (typeof given !== 'string' || typeof expected !== 'string' || !expected) return false
-  const a = Buffer.from(given)
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
-}
+
 
 // Only accept the fields we expect from clients
 function cleanSong(song) {
@@ -157,6 +154,19 @@ function rateLimited(socket, key, max, windowMs) {
 
 
 export function registerRoomSockets(io) {
+    // Every socket must present a valid login token before it can connect
+  io.use(async (socket, next) => {
+    try {
+      const userId = verifyToken(socket.handshake.auth?.token)
+      const user = userId && (await User.findById(userId).lean())
+      if (!user) return next(new Error('unauthorized'))
+      socket.data.user = { id: String(user._id), name: user.name }
+      next()
+    } catch (err) {
+      console.error('Socket auth failed:', err.message)
+      next(new Error('server_error')) // a database hiccup shouldn't log anyone out
+    }
+  })
   const sendParticipants = (code, state) =>
     io.to(code).emit('room:participants', { participants: listParticipants(state) })
 
@@ -198,13 +208,11 @@ export function registerRoomSockets(io) {
       return { code, state, who }
     }
 
-    socket.on('room:join', async ({ code, userId, name, hostToken } = {}, ack) => {
+       socket.on('room:join', async ({ code } = {}, ack) => {
       try {
         const roomCode = String(code || '').toUpperCase()
-        const cleanName = String(name || '').trim().slice(0, 24)
-        if (!roomCode || !userId || !cleanName) {
-          return ack?.({ error: 'Missing room code or name' })
-        }
+        if (!roomCode) return ack?.({ error: 'Missing room code' })
+        const { id: uid, name: cleanName } = socket.data.user
 
         const room = await Room.findOne({ code: roomCode })
         if (!room) return ack?.({ error: 'Room not found' })
@@ -218,8 +226,7 @@ export function registerRoomSockets(io) {
         }
         clearTimeout(state.cleanupTimer)
 
-        const uid = String(userId)
-        const isHost = tokenMatches(hostToken, room.hostToken)
+        const isHost = room.hostId === uid
         if (state.banned.has(uid) && !isHost) {
           return ack?.({ error: 'You were removed from this room by the host.' })
         }

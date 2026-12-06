@@ -18,10 +18,11 @@ async function measureClockOffset() {
   return best ? best.offset : 0
 }
 
-export function useRoomSync({ code, userId, name, hostToken }) {
+export function useRoomSync({ code, userId }) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
   const [kicked, setKicked] = useState(false)
+  const [sessionExpired, setSessionExpired] = useState(false)
   const [participants, setParticipants] = useState([])
   const [playback, setPlayback] = useState(null)
   const [notices, setNotices] = useState([])
@@ -35,7 +36,7 @@ export function useRoomSync({ code, userId, name, hostToken }) {
 
     const join = () =>
       new Promise((resolve) => {
-        socket.emit('room:join', { code, userId, name, hostToken }, (res) => {
+        socket.emit('room:join', { code }, (res) => {
           if (!cancelled) {
             if (res?.error) {
               setError(res.error)
@@ -59,6 +60,12 @@ export function useRoomSync({ code, userId, name, hostToken }) {
       await join()
     }
     const onDisconnect = () => setConnected(false)
+    const onConnectError = (err) => {
+      if (err.message === 'unauthorized') {
+        setSessionExpired(true)
+        socket.disconnect()
+      }
+    }
     const onParticipants = (data) => setParticipants(data.participants)
     const onState = (state) => setPlayback(state)
     const onNotice = (text) => {
@@ -81,6 +88,7 @@ export function useRoomSync({ code, userId, name, hostToken }) {
 
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
+    socket.on('connect_error', onConnectError)
     socket.on('room:participants', onParticipants)
     socket.on('playback:state', onState)
     socket.on('room:notice', onNotice)
@@ -95,6 +103,7 @@ export function useRoomSync({ code, userId, name, hostToken }) {
       joinRef.current = null
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
+      socket.off('connect_error', onConnectError)
       socket.off('room:participants', onParticipants)
       socket.off('playback:state', onState)
       socket.off('room:notice', onNotice)
@@ -104,7 +113,7 @@ export function useRoomSync({ code, userId, name, hostToken }) {
       socket.off('room:kicked', onKicked)
       socket.disconnect()
     }
-  }, [code, userId, name, hostToken])
+  }, [code])
 
   const getOffset = useCallback(() => offsetRef.current, [])
 
@@ -150,6 +159,7 @@ export function useRoomSync({ code, userId, name, hostToken }) {
     connected,
     error,
     kicked,
+    sessionExpired,
     isHost,
     participants,
     playback,

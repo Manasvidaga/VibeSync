@@ -1,7 +1,5 @@
 import { useState } from 'react'
-import axios from 'axios'
-
-const API = 'http://localhost:5000'
+import { api } from '../lib/api'
 
 const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
@@ -19,8 +17,8 @@ export default function MusicPanel({ onPlayNow, onAddToQueue, canControl = true 
     setLoading(true)
     setError('')
     try {
-      const url = source === 'youtube' ? '/api/music/youtube' : '/api/music/search'
-      const { data } = await axios.get(`${API}${url}`, { params: { q: query } })
+      const path = source === 'youtube' ? '/music/youtube' : '/music/search'
+      const { data } = await api.get(path, { params: { q: query } })
       setResults(data)
     } catch (err) {
       setError(err.response?.data?.error || 'Search failed. Is the backend running?')

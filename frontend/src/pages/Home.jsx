@@ -1,28 +1,23 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
-import { getIdentity, saveName, saveHostToken } from '../lib/identity'
-
-const API = 'http://localhost:5000'
+import { api } from '../lib/api'
+import { useAuth } from '../hooks/useAuth'
 
 export default function Home() {
   const navigate = useNavigate()
-  const [name, setName] = useState(() => getIdentity().name)
+  const { user, logout } = useAuth()
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const createRoom = async () => {
-    if (!name.trim()) return setError('Enter your name first')
     setBusy(true)
     setError('')
     try {
-      saveName(name.trim())
-      const { userId } = getIdentity()
-      const { data } = await axios.post(`${API}/api/rooms`, { name: name.trim(), userId })
-      saveHostToken(data.code, data.hostToken)
+      const { data } = await api.post('/rooms')
       navigate(`/room/${data.code}`)
-    } catch {
+    } catch (err) {
+      if (err.response?.status === 401) return logout()
       setError('Could not create the room. Is the backend running?')
     } finally {
       setBusy(false)
@@ -31,27 +26,26 @@ export default function Home() {
 
   const joinRoom = (e) => {
     e.preventDefault()
-    if (!name.trim()) return setError('Enter your name first')
     if (!code.trim()) return setError('Enter a room code')
-    saveName(name.trim())
     navigate(`/room/${code.trim().toUpperCase()}`)
   }
 
   return (
-    <div className="min-h-screen bg-zinc-900 text-white flex items-center justify-center p-6">
+    <div className="flex min-h-screen items-center justify-center bg-zinc-900 p-6 text-white">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
           <h1 className="text-4xl font-bold">Together 🎧</h1>
           <p className="mt-2 text-zinc-400">Listen together, no matter the distance.</p>
         </div>
 
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Your name"
-          maxLength={24}
-          className="w-full rounded-lg bg-zinc-800 px-4 py-2 outline-none focus:ring-2 focus:ring-emerald-500"
-        />
+        <div className="flex items-center justify-between rounded-lg bg-zinc-800 px-4 py-2 text-sm">
+          <span className="truncate text-zinc-300">
+            Signed in as <span className="font-semibold text-white">{user.name}</span>
+          </span>
+          <button onClick={logout} className="text-zinc-400 hover:text-white">
+            Log out
+          </button>
+        </div>
 
         <button
           onClick={createRoom}
