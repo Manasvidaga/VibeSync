@@ -136,6 +136,7 @@ export function useRoomSync({ code, userId }) {
   const actions = {
     playNow: (song) => socket.emit('playback:setSong', { song }),
     addToQueue: (song) => socket.emit('queue:add', { song }),
+    addManyToQueue: (songs) => socket.emit('queue:addMany', { songs }),
     removeFromQueue: (qid) => socket.emit('queue:remove', { qid }),
     moveInQueue: (qid, direction) => socket.emit('queue:move', { qid, direction }),
     play: () => socket.emit('playback:play', {}),

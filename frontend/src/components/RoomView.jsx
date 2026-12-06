@@ -4,11 +4,13 @@ import ChatPanel from './ChatPanel'
 import ControlPanel from './ControlPanel'
 import LibraryPanel from './LibraryPanel'
 import MusicPanel from './MusicPanel'
+import PlaylistPanel from './PlaylistPanel'
 import QueuePanel from './QueuePanel'
 import ReactionLayer from './ReactionLayer'
 import SyncedPlayer from './SyncedPlayer'
 import { useAuth } from '../hooks/useAuth'
 import { useFavorites } from '../hooks/useFavorites'
+import { usePlaylists } from '../hooks/usePlaylists'
 import { useRoomSync } from '../hooks/useRoomSync'
 import { songKey } from '../lib/songs'
 
@@ -17,6 +19,7 @@ export default function RoomView({ roomCode }) {
   const userId = user.id
   const [copied, setCopied] = useState(false)
   const { favorites, keys: favoriteKeys, toggle: toggleFavorite } = useFavorites()
+  const playlistManager = usePlaylists()
   const {
     connected,
     error,
@@ -193,6 +196,7 @@ export default function RoomView({ roomCode }) {
           canControl={canControl}
           isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
           onToggleFavorite={toggleFavorite}
+          playlistTools={playlistManager.tools}
           onPlay={actions.play}
           onPause={actions.pause}
           onSeek={actions.seek}
@@ -223,6 +227,19 @@ export default function RoomView({ roomCode }) {
           onToggleFavorite={toggleFavorite}
           onPlayNow={actions.playNow}
           onAddToQueue={actions.addToQueue}
+          playlistTools={playlistManager.tools}
+        />
+
+        <PlaylistPanel
+          manager={playlistManager}
+          nowPlaying={current}
+          queue={playback?.queue ?? []}
+          canControl={canControl}
+          favoriteKeys={favoriteKeys}
+          onToggleFavorite={toggleFavorite}
+          onPlayNow={actions.playNow}
+          onAddToQueue={actions.addToQueue}
+          onAddManyToQueue={actions.addManyToQueue}
         />
 
         <LibraryPanel
@@ -232,6 +249,7 @@ export default function RoomView({ roomCode }) {
           canControl={canControl}
           onPlayNow={actions.playNow}
           onAddToQueue={actions.addToQueue}
+          playlistTools={playlistManager.tools}
         />
       </main>
 

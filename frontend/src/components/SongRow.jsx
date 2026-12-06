@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import AddToPlaylist from './AddToPlaylist'
 
 const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
@@ -10,6 +11,8 @@ export default function SongRow({
   onToggleFavorite,
   onPlayNow,
   onAddToQueue,
+  playlistTools,
+  onRemove,
 }) {
   const [added, setAdded] = useState(false)
 
@@ -40,6 +43,7 @@ export default function SongRow({
       >
         {isFavorite ? '♥' : '♡'}
       </button>
+      {playlistTools && <AddToPlaylist song={song} tools={playlistTools} />}
       <button
         onClick={() => onPlayNow(song)}
         disabled={!canControl}
@@ -53,6 +57,16 @@ export default function SongRow({
       >
         {added ? 'Added ✓' : '+ Queue'}
       </button>
+      {onRemove && (
+        <button
+          onClick={() => onRemove(song)}
+          aria-label="Remove from playlist"
+          title="Remove from playlist"
+          className="rounded bg-zinc-700 px-2 py-1 text-xs hover:bg-red-500"
+        >
+          ✕
+        </button>
+      )}
     </li>
   )
 }

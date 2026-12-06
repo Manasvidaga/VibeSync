@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import YouTubePlayer from './YouTubePlayer'
+import AddToPlaylist from './AddToPlaylist'
 
 const fmt = (s = 0) => {
   const t = Math.max(0, Math.floor(s))
@@ -48,6 +49,7 @@ export default function SyncedPlayer({
   getOffset,
   canControl = true,
   isFavorite = false,
+  playlistTools,
   onToggleFavorite,
   onPlay,
   onPause,
@@ -232,7 +234,7 @@ export default function SyncedPlayer({
             >
               Sync
             </button>
-                        {onToggleFavorite && (
+            {onToggleFavorite && (
               <button
                 onClick={() => onToggleFavorite(song)}
                 aria-pressed={isFavorite}
@@ -244,6 +246,7 @@ export default function SyncedPlayer({
                 {isFavorite ? '♥' : '♡'}
               </button>
             )}
+            {playlistTools && <AddToPlaylist song={song} tools={playlistTools} />}
             {isYouTube && (
               <button
                 onClick={toggleVideo}

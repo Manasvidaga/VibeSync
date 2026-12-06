@@ -391,6 +391,29 @@ export function registerRoomSockets(io) {
       }, 'anyone')
     )
 
+        socket.on(
+      'queue:addMany',
+      control((s, { songs }, who) => {
+        if (!Array.isArray(songs)) return false
+        let changed = false
+        for (const raw of songs.slice(0, MAX_QUEUE)) {
+          const clean = cleanSong(raw)
+          if (!clean) continue
+          // Nothing playing (or the last song finished): the first one starts right away
+          if (!s.song || s.ended) {
+            pushHistory(s)
+            startSong(s, clean, who.name)
+            changed = true
+            continue
+          }
+          if (s.queue.length >= MAX_QUEUE) break
+          s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
+          changed = true
+        }
+        if (!changed) return false
+      }, 'anyone')
+    )
+
     socket.on(
       'queue:remove',
       control((s, { qid }) => {

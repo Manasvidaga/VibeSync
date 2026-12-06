@@ -1,4 +1,6 @@
 import express from 'express'
+import mongoose from 'mongoose'
+import Playlist from '../models/Playlist.js'
 import Favorite from '../models/Favorite.js'
 import ListeningHistory from '../models/ListeningHistory.js'
 import RoomVisit from '../models/RoomVisit.js'
@@ -94,6 +96,163 @@ router.get('/rooms', async (req, res) => {
   } catch (err) {
     console.error('Recent rooms failed:', err.message)
     res.status(500).json({ error: 'Could not load rooms' })
+  }
+})
+
+// ---------- playlists ----------
+const MAX_PLAYLISTS = 30
+const MAX_SONGS = 200
+const cleanName = (v) => String(v ?? '').trim().slice(0, 60)
+const notFound = (res) => res.status(404).json({ error: 'Playlist not found' })
+
+// List: name, song count and cover only (songs are loaded when a playlist is opened)
+router.get('/playlists', async (req, res) => {
+  try {
+    const rows = await Playlist.aggregate([
+      { $match: { userId: String(req.user._id) } },
+      { $sort: { updatedAt: -1 } },
+      {
+        $project: {
+          name: 1,
+          updatedAt: 1,
+          count: { $size: '$songs' },
+          cover: { $arrayElemAt: ['$songs.artwork', 0] },
+        },
+      },
+    ])
+    res.json(
+      rows.map((r) => ({
+        id: String(r._id),
+        name: r.name,
+        count: r.count,
+        cover: r.cover ?? null,
+        updatedAt: r.updatedAt,
+      }))
+    )
+  } catch (err) {
+    console.error('List playlists failed:', err.message)
+    res.status(500).json({ error: 'Could not load playlists' })
+  }
+})
+
+router.post('/playlists', async (req, res) => {
+  const name = cleanName(req.body?.name)
+  if (!name) return res.status(400).json({ error: 'Give the playlist a name' })
+
+  const seen = new Set()
+  const songs = []
+  const incoming = Array.isArray(req.body?.songs) ? req.body.songs.slice(0, 60) : []
+  for (const raw of incoming) {
+    const song = cleanSong(raw)
+    if (!song || seen.has(songKey(song))) continue
+    seen.add(songKey(song))
+    songs.push(song)
+  }
+
+  const userId = String(req.user._id)
+  try {
+    if ((await Playlist.countDocuments({ userId })) >= MAX_PLAYLISTS) {
+      return res.status(400).json({ error: `You can have up to ${MAX_PLAYLISTS} playlists` })
+    }
+    const playlist = await Playlist.create({ userId, name, songs })
+    res.status(201).json({
+      id: String(playlist._id),
+      name: playlist.name,
+      count: songs.length,
+      cover: songs[0]?.artwork ?? null,
+      updatedAt: playlist.updatedAt,
+    })
+  } catch (err) {
+    console.error('Create playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not create the playlist' })
+  }
+})
+
+router.get('/playlists/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
+  try {
+    const playlist = await Playlist.findOne({
+      _id: req.params.id,
+      userId: String(req.user._id),
+    }).lean()
+    if (!playlist) return notFound(res)
+    res.json({ id: String(playlist._id), name: playlist.name, songs: playlist.songs })
+  } catch (err) {
+    console.error('Get playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not load the playlist' })
+  }
+})
+
+router.patch('/playlists/:id', async (req, res) => {
+  const name = cleanName(req.body?.name)
+  if (!name) return res.status(400).json({ error: 'Give the playlist a name' })
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
+  try {
+    const result = await Playlist.updateOne(
+      { _id: req.params.id, userId: String(req.user._id) },
+      { name }
+    )
+    if (result.matchedCount === 0) return notFound(res)
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('Rename playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not rename the playlist' })
+  }
+})
+
+router.delete('/playlists/:id', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
+  try {
+    await Playlist.deleteOne({ _id: req.params.id, userId: String(req.user._id) })
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('Delete playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not delete the playlist' })
+  }
+})
+
+// Add one song (skips duplicates, respects the size cap)
+router.post('/playlists/:id/songs', async (req, res) => {
+  const song = cleanSong(req.body?.song)
+  if (!song) return res.status(400).json({ error: 'Invalid song' })
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
+
+  const filter = { _id: req.params.id, userId: String(req.user._id) }
+  try {
+    const result = await Playlist.updateOne(
+      {
+        ...filter,
+        songs: { $not: { $elemMatch: { provider: song.provider, id: song.id } } },
+        [`songs.${MAX_SONGS - 1}`]: { $exists: false },
+      },
+      { $push: { songs: song } }
+    )
+    if (result.modifiedCount === 1) return res.status(201).json({ ok: true })
+
+    // Nothing changed: work out why
+    const playlist = await Playlist.findOne(filter).select('songs').lean()
+    if (!playlist) return notFound(res)
+    if (playlist.songs.some((s) => s.provider === song.provider && s.id === song.id)) {
+      return res.json({ ok: true, already: true })
+    }
+    res.status(400).json({ error: `A playlist can hold up to ${MAX_SONGS} songs` })
+  } catch (err) {
+    console.error('Add to playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not add the song' })
+  }
+})
+
+router.delete('/playlists/:id/songs/:provider/:songId', async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
+  try {
+    await Playlist.updateOne(
+      { _id: req.params.id, userId: String(req.user._id) },
+      { $pull: { songs: { provider: req.params.provider, id: req.params.songId } } }
+    )
+    res.json({ ok: true })
+  } catch (err) {
+    console.error('Remove from playlist failed:', err.message)
+    res.status(500).json({ error: 'Could not remove the song' })
   }
 })
 

@@ -9,6 +9,7 @@ export default function MusicPanel({
   onToggleFavorite,
   onPlayNow,
   onAddToQueue,
+  playlistTools,
 }) {
   const [source, setSource] = useState('youtube')
   const [query, setQuery] = useState('')
@@ -75,6 +76,7 @@ export default function MusicPanel({
             onToggleFavorite={onToggleFavorite}
             onPlayNow={onPlayNow}
             onAddToQueue={onAddToQueue}
+            playlistTools={playlistTools}
           />
         ))}
       </ul>

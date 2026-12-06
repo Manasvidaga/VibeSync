@@ -19,6 +19,7 @@ export default function LibraryPanel({
   canControl,
   onPlayNow,
   onAddToQueue,
+  playlistTools,
 }) {
   const [tab, setTab] = useState('favorites')
   const [history, setHistory] = useState(null) // null = still loading
@@ -44,7 +45,7 @@ export default function LibraryPanel({
     }
   }, [tab])
 
-  const rowProps = { canControl, onToggleFavorite, onPlayNow, onAddToQueue }
+  const rowProps = { canControl, onToggleFavorite, onPlayNow, onAddToQueue, playlistTools }
 
   return (
     <section>
