@@ -9,6 +9,7 @@ import musicRouter from './routes/music.js'
 import roomsRouter from './routes/rooms.js'
 import { requireAuth } from './lib/auth.js'
 import { registerRoomSockets } from './sockets/room.js'
+import meRouter from './routes/me.js'
 
 dotenv.config()
 
@@ -29,6 +30,7 @@ app.use(express.json())
 app.use('/api/auth', authRouter)
 app.use('/api/music', requireAuth, musicRouter)
 app.use('/api/rooms', roomsRouter)
+app.use('/api/me', meRouter)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 
 const server = http.createServer(app)

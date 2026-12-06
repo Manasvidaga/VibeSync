@@ -1,8 +1,12 @@
+
 import { randomUUID } from 'crypto'
 import mongoose from 'mongoose'
 import Room from '../models/Room.js'
 import Message from '../models/Message.js'
 import User from '../models/User.js'
+import ListeningHistory from '../models/ListeningHistory.js'
+import RoomVisit from '../models/RoomVisit.js'
+import { cleanSong, songKey } from '../lib/songs.js'
 import { verifyToken } from '../lib/auth.js'
 
 const rooms = new Map() // code -> live room state (in memory)
@@ -14,20 +18,20 @@ const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
 function newState(room) {
   return {
     code: room.code,
-    controlMode: room.controlMode || 'everyone', // 'everyone' | 'host'
+    controlMode: room.controlMode || 'everyone',
     song: null,
     addedBy: null,
-    playId: 0, // increases every time a song starts
-    ended: false, // true when the queue ran out
+    playId: 0,
+    ended: false,
     isPlaying: false,
     position: 0,
     updatedAt: Date.now(),
-    queue: [], // upcoming: { qid, song, addedBy }
-    history: [], // previously played: { song, addedBy }
-    members: new Map(), // socket.id -> { userId, name, isHost }
-    banned: new Set(), // userIds removed by the host
-    granted: new Set(), // userIds the host allowed to control playback
-    requests: new Set(), // userIds currently asking for control
+    queue: [],
+    history: [],
+    members: new Map(),
+    banned: new Set(),
+    granted: new Set(),
+    requests: new Set(),
     cleanupTimer: null,
   }
 }
@@ -61,31 +65,12 @@ const listParticipants = (s) => {
   return [...byUser.values()]
 }
 
-const hasUser = (s, userId) => [...s.members.values()].some((m) => m.userId === userId)
+const hasUser = (s, userId) =>
+  [...s.members.values()].some((m) => m.userId === userId)
+
 const canPlayback = (s, who) =>
   who.isHost || s.controlMode === 'everyone' || s.granted.has(who.userId)
 
-const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : undefined)
-
-
-
-// Only accept the fields we expect from clients
-function cleanSong(song) {
-  if (!song || !['youtube', 'jamendo'].includes(song.provider)) return null
-  const clean = {
-    id: str(String(song.id ?? ''), 100),
-    provider: song.provider,
-    title: str(song.title),
-    artist: str(song.artist),
-    album: str(song.album),
-    artwork: str(song.artwork, 500),
-    duration: Number.isFinite(song.duration) ? song.duration : undefined,
-  }
-  if (song.provider === 'youtube') clean.videoId = str(song.videoId, 20)
-  if (song.provider === 'jamendo') clean.audio = str(song.audio, 500)
-  const playable = clean.provider === 'youtube' ? clean.videoId : clean.audio
-  return playable ? clean : null
-}
 
 // ---------- playback helpers ----------
 function startSong(s, song, addedBy) {
@@ -104,7 +89,6 @@ function pushHistory(s) {
   if (s.history.length > MAX_HISTORY) s.history.shift()
 }
 
-// Go to the next queued song, or stop if the queue is empty
 function advance(s) {
   const next = s.queue.shift()
   if (next) {
@@ -118,7 +102,6 @@ function advance(s) {
   }
 }
 
-// Restart the song if it's been playing a few seconds, otherwise go back one
 function previous(s) {
   if (!s.song) return false
   if (currentPosition(s) > 3 || s.history.length === 0) {
@@ -133,6 +116,7 @@ function previous(s) {
   startSong(s, prev.song, prev.addedBy)
 }
 
+
 // ---------- chat helpers ----------
 const toClientMessage = (m) => ({
   id: String(m._id),
@@ -142,7 +126,6 @@ const toClientMessage = (m) => ({
   createdAt: new Date(m.createdAt).getTime(),
 })
 
-// Allow at most `max` events per `windowMs` for this socket
 function rateLimited(socket, key, max, windowMs) {
   const now = Date.now()
   const times = (socket.data[key] || []).filter((t) => now - t < windowMs)
@@ -153,36 +136,67 @@ function rateLimited(socket, key, max, windowMs) {
 }
 
 
+// Save the song that just started to every listener's history
+function recordPlays(state) {
+  if (!state.song) return
+  const users = new Set([...state.members.values()].map((m) => m.userId))
+  if (users.size === 0) return
+
+  const key = songKey(state.song)
+
+  const docs = [...users].map((userId) => ({
+    userId,
+    roomCode: state.code,
+    key,
+    song: state.song,
+  }))
+
+  ListeningHistory.insertMany(docs, { ordered: false }).catch((err) =>
+    console.error('Saving history failed:', err.message)
+  )
+}
+
+
 export function registerRoomSockets(io) {
-    // Every socket must present a valid login token before it can connect
+  // Every socket must present a valid login token before it can connect
   io.use(async (socket, next) => {
     try {
       const userId = verifyToken(socket.handshake.auth?.token)
       const user = userId && (await User.findById(userId).lean())
+
       if (!user) return next(new Error('unauthorized'))
-      socket.data.user = { id: String(user._id), name: user.name }
+
+      socket.data.user = {
+        id: String(user._id),
+        name: user.name,
+      }
+
       next()
     } catch (err) {
       console.error('Socket auth failed:', err.message)
-      next(new Error('server_error')) // a database hiccup shouldn't log anyone out
+      next(new Error('server_error'))
     }
   })
+
   const sendParticipants = (code, state) =>
-    io.to(code).emit('room:participants', { participants: listParticipants(state) })
+    io.to(code).emit('room:participants', {
+      participants: listParticipants(state),
+    })
 
   function leaveRoom(socket) {
     const code = socket.data.code
     if (!code) return
+
     socket.leave(code)
     socket.data.code = null
 
     const state = rooms.get(code)
     if (!state) return
+
     const user = state.members.get(socket.id)
     state.members.delete(socket.id)
 
     if (state.members.size === 0) {
-      // Keep the state for a minute so a refresh doesn't wipe the room
       state.cleanupTimer = setTimeout(() => {
         if (rooms.get(code)?.members.size === 0) rooms.delete(code)
       }, EMPTY_ROOM_GRACE_MS)
@@ -193,14 +207,13 @@ export function registerRoomSockets(io) {
       state.requests.delete(user.userId)
       io.to(code).emit('room:notice', `${user.name} left`)
     }
+
     sendParticipants(code, state)
   }
 
   io.on('connection', (socket) => {
-    // Lets clients estimate the difference between their clock and the server's
     socket.on('time:sync', (ack) => ack?.(Date.now()))
 
-    // Look up this socket's room, state and member record
     const context = () => {
       const code = socket.data.code
       const state = code && rooms.get(code)
@@ -208,10 +221,11 @@ export function registerRoomSockets(io) {
       return { code, state, who }
     }
 
-       socket.on('room:join', async ({ code } = {}, ack) => {
+    socket.on('room:join', async ({ code } = {}, ack) => {
       try {
         const roomCode = String(code || '').toUpperCase()
         if (!roomCode) return ack?.({ error: 'Missing room code' })
+
         const { id: uid, name: cleanName } = socket.data.user
 
         const room = await Room.findOne({ code: roomCode })
@@ -224,20 +238,42 @@ export function registerRoomSockets(io) {
           state = newState(room)
           rooms.set(roomCode, state)
         }
+
         clearTimeout(state.cleanupTimer)
 
         const isHost = room.hostId === uid
+
         if (state.banned.has(uid) && !isHost) {
-          return ack?.({ error: 'You were removed from this room by the host.' })
+          return ack?.({
+            error: 'You were removed from this room by the host.',
+          })
         }
 
         const alreadyHere = hasUser(state, uid)
+
         socket.data.code = roomCode
         socket.join(roomCode)
-        state.members.set(socket.id, { userId: uid, name: cleanName, isHost })
+
+        state.members.set(socket.id, {
+          userId: uid,
+          name: cleanName,
+          isHost,
+        })
+
+        // Save the user's latest visit to this room
+        RoomVisit.updateOne(
+          { userId: uid, roomCode },
+          { $set: { lastVisitedAt: new Date() } },
+          { upsert: true }
+        ).catch((err) =>
+          console.error('Saving room visit failed:', err.message)
+        )
 
         sendParticipants(roomCode, state)
-        if (!alreadyHere) socket.to(roomCode).emit('room:notice', `${cleanName} joined`)
+
+        if (!alreadyHere) {
+          socket.to(roomCode).emit('room:notice', `${cleanName} joined`)
+        }
 
         const recent = await Message.find({ roomCode })
           .sort({ createdAt: -1 })
@@ -258,27 +294,31 @@ export function registerRoomSockets(io) {
     })
 
     // Wraps a handler: check permission, update state, broadcast to the room.
-    // perm: 'playback' = host, or everyone when the room allows it
-    //       'host'     = host only
-    //       'anyone'   = any member
-    // Return false from the handler to skip the broadcast (nothing changed).
     const control =
       (update, perm = 'playback') =>
       (payload = {}) => {
         const { code, state, who } = context()
+
         if (!state || !who) return
         if (perm === 'host' && !who.isHost) return
         if (perm === 'playback' && !canPlayback(state, who)) return
+
+        const before = state.playId
+
         if (update(state, payload || {}, who) === false) return
+
         io.to(code).emit('playback:state', publicState(state))
+
+        if (state.playId !== before) recordPlays(state)
       }
 
-    // "Play now": replaces the current song immediately
+    // Play now
     socket.on(
       'playback:setSong',
       control((s, { song }, who) => {
         const clean = cleanSong(song)
         if (!clean) return false
+
         pushHistory(s)
         startSong(s, clean, who.name)
       })
@@ -288,6 +328,7 @@ export function registerRoomSockets(io) {
       'playback:play',
       control((s) => {
         if (s.isPlaying || !s.song) return false
+
         s.isPlaying = true
         s.ended = false
         s.updatedAt = Date.now()
@@ -297,7 +338,10 @@ export function registerRoomSockets(io) {
     socket.on(
       'playback:pause',
       control((s, { position }) => {
-        s.position = Number.isFinite(position) ? Math.max(0, position) : currentPosition(s)
+        s.position = Number.isFinite(position)
+          ? Math.max(0, position)
+          : currentPosition(s)
+
         s.isPlaying = false
         s.updatedAt = Date.now()
       })
@@ -307,6 +351,7 @@ export function registerRoomSockets(io) {
       'playback:seek',
       control((s, { position }) => {
         if (!Number.isFinite(position)) return false
+
         s.position = Math.max(0, position)
         s.updatedAt = Date.now()
       })
@@ -315,7 +360,6 @@ export function registerRoomSockets(io) {
     socket.on('playback:next', control((s) => (s.song ? advance(s) : false)))
     socket.on('playback:prev', control((s) => previous(s)))
 
-    // Every client reports when its player finishes; only the first report counts
     socket.on(
       'playback:ended',
       control((s, { playId }) => {
@@ -330,14 +374,20 @@ export function registerRoomSockets(io) {
       control((s, { song }, who) => {
         const clean = cleanSong(song)
         if (!clean) return false
-        // Nothing playing (or the last song finished): start it right away
+
         if (!s.song || s.ended) {
           pushHistory(s)
           startSong(s, clean, who.name)
           return
         }
+
         if (s.queue.length >= MAX_QUEUE) return false
-        s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
+
+        s.queue.push({
+          qid: randomUUID(),
+          song: clean,
+          addedBy: who.name,
+        })
       }, 'anyone')
     )
 
@@ -346,6 +396,7 @@ export function registerRoomSockets(io) {
       control((s, { qid }) => {
         const before = s.queue.length
         s.queue = s.queue.filter((q) => q.qid !== qid)
+
         if (s.queue.length === before) return false
       })
     )
@@ -354,9 +405,12 @@ export function registerRoomSockets(io) {
       'queue:move',
       control((s, { qid, direction }) => {
         if (direction !== -1 && direction !== 1) return false
+
         const i = s.queue.findIndex((q) => q.qid === qid)
         const j = i + direction
+
         if (i === -1 || j < 0 || j >= s.queue.length) return false
+
         ;[s.queue[i], s.queue[j]] = [s.queue[j], s.queue[i]]
       })
     )
@@ -365,9 +419,16 @@ export function registerRoomSockets(io) {
     socket.on(
       'room:setControlMode',
       control((s, { mode }) => {
-        if (!['everyone', 'host'].includes(mode) || s.controlMode === mode) return false
+        if (!['everyone', 'host'].includes(mode) || s.controlMode === mode) {
+          return false
+        }
+
         s.controlMode = mode
-        Room.updateOne({ code: s.code }, { controlMode: mode }).catch((err) =>
+
+        Room.updateOne(
+          { code: s.code },
+          { controlMode: mode }
+        ).catch((err) =>
           console.error('Saving control mode failed:', err.message)
         )
       }, 'host')
@@ -375,60 +436,89 @@ export function registerRoomSockets(io) {
 
     socket.on('participant:kick', ({ userId: targetId } = {}) => {
       const { code, state, who } = context()
-      if (!who?.isHost || typeof targetId !== 'string' || targetId === who.userId) return
+
+      if (!who?.isHost || typeof targetId !== 'string' || targetId === who.userId) {
+        return
+      }
 
       let removedName = null
+
       for (const [sid, m] of [...state.members]) {
         if (m.userId !== targetId || m.isHost) continue
+
         removedName = m.name
         state.members.delete(sid)
+
         const target = io.sockets.sockets.get(sid)
+
         if (target) {
           target.data.code = null
           target.emit('room:kicked')
           target.leave(code)
         }
       }
+
       if (!removedName) return
 
       state.banned.add(targetId)
       state.granted.delete(targetId)
       state.requests.delete(targetId)
+
       sendParticipants(code, state)
       io.to(code).emit('room:notice', `${removedName} was removed`)
     })
 
-        // ---------- permission requests and grants ----------
+    // ---------- permission requests and grants ----------
     const notifyUser = (state, userId, text) => {
       for (const [sid, m] of state.members) {
-        if (m.userId === userId) io.to(sid).emit('room:notice', text)
+        if (m.userId === userId) {
+          io.to(sid).emit('room:notice', text)
+        }
       }
     }
 
     socket.on('control:request', () => {
       const { code, state, who } = context()
-      if (!who || canPlayback(state, who) || state.requests.has(who.userId)) return
+
+      if (!who || canPlayback(state, who) || state.requests.has(who.userId)) {
+        return
+      }
+
       if (rateLimited(socket, 'requestTimes', 3, 30000)) return
+
       state.requests.add(who.userId)
       sendParticipants(code, state)
+
       for (const [sid, m] of state.members) {
-        if (m.isHost) io.to(sid).emit('room:notice', `${who.name} is asking for playback control`)
+        if (m.isHost) {
+          io.to(sid).emit(
+            'room:notice',
+            `${who.name} is asking for playback control`
+          )
+        }
       }
     })
 
     socket.on('control:grant', ({ userId: targetId } = {}) => {
       const { code, state, who } = context()
-      if (!who?.isHost || typeof targetId !== 'string' || !hasUser(state, targetId)) return
+
+      if (!who?.isHost || typeof targetId !== 'string' || !hasUser(state, targetId)) {
+        return
+      }
+
       state.granted.add(targetId)
       state.requests.delete(targetId)
+
       sendParticipants(code, state)
       notifyUser(state, targetId, 'The host gave you playback control 🎛️')
     })
 
     socket.on('control:revoke', ({ userId: targetId } = {}) => {
       const { code, state, who } = context()
+
       if (!who?.isHost || typeof targetId !== 'string') return
       if (!state.granted.delete(targetId)) return
+
       state.requests.delete(targetId)
       sendParticipants(code, state)
       notifyUser(state, targetId, 'The host took back your playback control')
@@ -436,8 +526,10 @@ export function registerRoomSockets(io) {
 
     socket.on('control:deny', ({ userId: targetId } = {}) => {
       const { code, state, who } = context()
+
       if (!who?.isHost || typeof targetId !== 'string') return
       if (!state.requests.delete(targetId)) return
+
       sendParticipants(code, state)
       notifyUser(state, targetId, 'The host declined your request')
     })
@@ -452,10 +544,16 @@ export function registerRoomSockets(io) {
         console.log('chat:send rejected, socket not in a room:', socket.id)
         return reply({ error: 'not_in_room' })
       }
-      if (typeof text !== 'string' || !text.trim()) return reply({ error: 'empty' })
+
+      if (typeof text !== 'string' || !text.trim()) {
+        return reply({ error: 'empty' })
+      }
 
       const clean = text.trim().slice(0, 500)
-      if (rateLimited(socket, 'chatTimes', 5, 5000)) return reply({ error: 'slow_down' })
+
+      if (rateLimited(socket, 'chatTimes', 5, 5000)) {
+        return reply({ error: 'slow_down' })
+      }
 
       let msg = {
         id: randomUUID(),
@@ -464,6 +562,7 @@ export function registerRoomSockets(io) {
         text: clean,
         createdAt: Date.now(),
       }
+
       try {
         const doc = await Message.create({
           roomCode: code,
@@ -471,23 +570,30 @@ export function registerRoomSockets(io) {
           name: who.name,
           text: clean,
         })
+
         msg = toClientMessage(doc)
       } catch (err) {
-        console.error('Saving message failed:', err.message) // still deliver it live
+        console.error('Saving message failed:', err.message)
       }
+
       io.to(code).emit('chat:message', msg)
       reply({ ok: true })
     })
 
     socket.on('chat:delete', async ({ id } = {}) => {
       const { code, who } = context()
+
       if (!who?.isHost || typeof id !== 'string') return
+
       try {
-        if (mongoose.isValidObjectId(id)) await Message.deleteOne({ _id: id, roomCode: code })
+        if (mongoose.isValidObjectId(id)) {
+          await Message.deleteOne({ _id: id, roomCode: code })
+        }
       } catch (err) {
         console.error('Deleting message failed:', err.message)
         return
       }
+
       io.to(code).emit('chat:deleted', { id })
     })
 
@@ -501,10 +607,18 @@ export function registerRoomSockets(io) {
         console.log('reaction:send rejected, socket not in a room:', socket.id)
         return reply({ error: 'not_in_room' })
       }
-      if (!REACTIONS.includes(emoji)) return reply({ error: 'bad_emoji' })
-      if (rateLimited(socket, 'reactTimes', 10, 3000)) return reply({ error: 'slow_down' })
 
-      io.to(code).emit('reaction', { id: randomUUID(), emoji, name: who.name })
+      if (!REACTIONS.includes(emoji)) return reply({ error: 'bad_emoji' })
+      if (rateLimited(socket, 'reactTimes', 10, 3000)) {
+        return reply({ error: 'slow_down' })
+      }
+
+      io.to(code).emit('reaction', {
+        id: randomUUID(),
+        emoji,
+        name: who.name,
+      })
+
       reply({ ok: true })
     })
 

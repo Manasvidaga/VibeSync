@@ -1,15 +1,20 @@
 import { useState } from 'react'
 import { api } from '../lib/api'
+import { songKey } from '../lib/songs'
+import SongRow from './SongRow'
 
-const formatTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
-
-export default function MusicPanel({ onPlayNow, onAddToQueue, canControl = true }) {
+export default function MusicPanel({
+  canControl = true,
+  favoriteKeys,
+  onToggleFavorite,
+  onPlayNow,
+  onAddToQueue,
+}) {
   const [source, setSource] = useState('youtube')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [addedKey, setAddedKey] = useState(null)
 
   const search = async (e) => {
     e.preventDefault()
@@ -25,13 +30,6 @@ export default function MusicPanel({ onPlayNow, onAddToQueue, canControl = true 
     } finally {
       setLoading(false)
     }
-  }
-
-  const addToQueue = (song) => {
-    onAddToQueue(song)
-    const key = `${song.provider}-${song.id}`
-    setAddedKey(key)
-    setTimeout(() => setAddedKey((k) => (k === key ? null : k)), 1500)
   }
 
   return (
@@ -68,35 +66,17 @@ export default function MusicPanel({ onPlayNow, onAddToQueue, canControl = true 
       {error && <p className="text-red-400">{error}</p>}
 
       <ul className="space-y-2">
-        {results.map((song) => {
-          const key = `${song.provider}-${song.id}`
-          return (
-            <li key={key} className="flex items-center gap-3 rounded-lg bg-zinc-800 p-3">
-              <img src={song.artwork} alt="" className="h-14 w-14 rounded object-cover" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{song.title}</p>
-                <p className="truncate text-sm text-zinc-400">
-                  {song.artist}
-                  {song.album ? ` · ${song.album}` : ''}
-                  {song.duration ? ` · ${formatTime(song.duration)}` : ''}
-                </p>
-              </div>
-              <button
-                onClick={() => onPlayNow(song)}
-                disabled={!canControl}
-                className="rounded-lg bg-emerald-500 px-3 py-1 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-40"
-              >
-                Play now
-              </button>
-              <button
-                onClick={() => addToQueue(song)}
-                className="w-20 rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600"
-              >
-                {addedKey === key ? 'Added ✓' : '+ Queue'}
-              </button>
-            </li>
-          )
-        })}
+        {results.map((song) => (
+          <SongRow
+            key={songKey(song)}
+            song={song}
+            canControl={canControl}
+            isFavorite={favoriteKeys.has(songKey(song))}
+            onToggleFavorite={onToggleFavorite}
+            onPlayNow={onPlayNow}
+            onAddToQueue={onAddToQueue}
+          />
+        ))}
       </ul>
     </section>
   )

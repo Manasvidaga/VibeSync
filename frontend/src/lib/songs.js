@@ -1,0 +1,1 @@
+export const songKey = (song) => `${song.provider}:${song.id}`

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../hooks/useAuth'
@@ -9,6 +9,20 @@ export default function Home() {
   const [code, setCode] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [recent, setRecent] = useState([])
+
+  useEffect(() => {
+    let cancelled = false
+    api
+      .get('/me/rooms')
+      .then(({ data }) => {
+        if (!cancelled) setRecent(data)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const createRoom = async () => {
     setBusy(true)
@@ -71,6 +85,30 @@ export default function Home() {
         </form>
 
         {error && <p className="text-center text-red-400">{error}</p>}
+
+        {recent.length > 0 && (
+          <div>
+            <h2 className="mb-2 text-sm font-semibold text-zinc-400">Recent rooms</h2>
+            <ul className="space-y-2">
+              {recent.map((r) => (
+                <li key={r.code}>
+                  <button
+                    onClick={() => navigate(`/room/${r.code}`)}
+                    className="flex w-full items-center justify-between rounded-lg bg-zinc-800 px-4 py-2 text-left hover:bg-zinc-700"
+                  >
+                    <span>
+                      <span className="font-mono tracking-widest">{r.code}</span>
+                      <span className="ml-2 text-sm text-zinc-400">hosted by {r.hostName}</span>
+                    </span>
+                    <span className="text-xs text-zinc-500">
+                      {new Date(r.lastVisitedAt).toLocaleDateString()}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </div>
   )

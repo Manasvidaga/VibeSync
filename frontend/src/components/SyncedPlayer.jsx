@@ -47,6 +47,8 @@ export default function SyncedPlayer({
   playback,
   getOffset,
   canControl = true,
+  isFavorite = false,
+  onToggleFavorite,
   onPlay,
   onPause,
   onSeek,
@@ -230,6 +232,18 @@ export default function SyncedPlayer({
             >
               Sync
             </button>
+                        {onToggleFavorite && (
+              <button
+                onClick={() => onToggleFavorite(song)}
+                aria-pressed={isFavorite}
+                aria-label={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
+                className={`rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600 ${
+                  isFavorite ? 'text-pink-500' : 'text-zinc-300'
+                }`}
+              >
+                {isFavorite ? '♥' : '♡'}
+              </button>
+            )}
             {isYouTube && (
               <button
                 onClick={toggleVideo}

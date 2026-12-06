@@ -1,21 +1,22 @@
-
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useState } from 'react'
 import ChatPanel from './ChatPanel'
 import ControlPanel from './ControlPanel'
+import LibraryPanel from './LibraryPanel'
 import MusicPanel from './MusicPanel'
 import QueuePanel from './QueuePanel'
 import ReactionLayer from './ReactionLayer'
 import SyncedPlayer from './SyncedPlayer'
-import { useRoomSync } from '../hooks/useRoomSync'
 import { useAuth } from '../hooks/useAuth'
+import { useFavorites } from '../hooks/useFavorites'
+import { useRoomSync } from '../hooks/useRoomSync'
+import { songKey } from '../lib/songs'
 
 export default function RoomView({ roomCode }) {
   const { user, logout } = useAuth()
   const userId = user.id
-
   const [copied, setCopied] = useState(false)
-
+  const { favorites, keys: favoriteKeys, toggle: toggleFavorite } = useFavorites()
   const {
     connected,
     error,
@@ -70,6 +71,8 @@ export default function RoomView({ roomCode }) {
     )
   }
 
+  const current = playback?.song
+
   return (
     <div className="min-h-screen bg-zinc-900 text-white">
       <header className="border-b border-zinc-800 p-4">
@@ -94,6 +97,34 @@ export default function RoomView({ roomCode }) {
 
       <main className="mx-auto max-w-2xl space-y-6 p-6">
         {error && <p className="text-red-400">{error}</p>}
+
+        {isHost &&
+          participants
+            .filter((p) => p.requested)
+            .map((p) => (
+              <div
+                key={p.userId}
+                className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+              >
+                <p>
+                  ✋ <strong>{p.name}</strong> is asking for playback control
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => actions.grantControl(p.userId)}
+                    className="rounded-lg bg-emerald-500 px-3 py-1 font-semibold text-black hover:bg-emerald-400"
+                  >
+                    Allow
+                  </button>
+                  <button
+                    onClick={() => actions.denyControl(p.userId)}
+                    className="rounded-lg bg-zinc-700 px-3 py-1 hover:bg-zinc-600"
+                  >
+                    Decline
+                  </button>
+                </div>
+              </div>
+            ))}
 
         <div className="flex flex-wrap gap-2">
           {participants.map((p) => (
@@ -160,6 +191,8 @@ export default function RoomView({ roomCode }) {
           playback={playback}
           getOffset={getOffset}
           canControl={canControl}
+          isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
+          onToggleFavorite={toggleFavorite}
           onPlay={actions.play}
           onPause={actions.pause}
           onSeek={actions.seek}
@@ -185,6 +218,17 @@ export default function RoomView({ roomCode }) {
         />
 
         <MusicPanel
+          canControl={canControl}
+          favoriteKeys={favoriteKeys}
+          onToggleFavorite={toggleFavorite}
+          onPlayNow={actions.playNow}
+          onAddToQueue={actions.addToQueue}
+        />
+
+        <LibraryPanel
+          favorites={favorites}
+          favoriteKeys={favoriteKeys}
+          onToggleFavorite={toggleFavorite}
           canControl={canControl}
           onPlayNow={actions.playNow}
           onAddToQueue={actions.addToQueue}
