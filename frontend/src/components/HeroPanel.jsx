@@ -1,9 +1,11 @@
 import Logo from './Logo'
 import SyncWaves from './SyncWaves'
+import ThemeToggle from './ThemeToggle'
 
 export default function HeroPanel() {
   return (
     <section className="flex flex-col justify-between gap-12 px-6 py-8 sm:px-12 lg:px-16 lg:py-12">
+      <ThemeToggle className="fixed right-4 top-4 z-50" />
       <Logo size={32} />
 
       <div>

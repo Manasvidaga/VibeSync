@@ -4,6 +4,7 @@
   --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Bricolage Grotesque", "Figtree", ui-sans-serif, system-ui, sans-serif;
 
+  /* Dark (default) */
   --color-night: #15102b;
   --color-panel: #1f1840;
   --color-raised: #2b2358;
@@ -12,6 +13,27 @@
   --color-snow: #f5f2ff;
   --color-pulse: #ff5d8f;
   --color-sync: #4cd7f6;
+}
+
+:root {
+  --wave-blend: screen;
+}
+
+/* Light: same names, softer lavender-white values */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-night: #f6f3ff;
+  --color-panel: #ffffff;
+  --color-raised: #ece7fc;
+  --color-line: #d9d1f2;
+  --color-fog: #655d8c;
+  --color-snow: #1b1535;
+  --color-pulse: #d11f63;
+  --color-sync: #0e7490;
+  /* warning and error text need darker shades on a light background */
+  --color-red-300: #b91c1c;
+  --color-amber-300: #b45309;
+  --wave-blend: multiply;
 }
 
 html {
@@ -24,6 +46,7 @@ body {
   color: var(--color-snow);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 * {
@@ -81,6 +104,7 @@ body {
 }
 
 .wave-lock {
+  mix-blend-mode: var(--wave-blend);
   animation: wave-lock 2.8s 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 

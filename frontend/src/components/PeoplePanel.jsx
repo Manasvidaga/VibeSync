@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import Avatar from './Avatar'
 
 const statusOf = (p, hostOnly) => {
@@ -7,15 +8,11 @@ const statusOf = (p, hostOnly) => {
   return { text: 'Listening', tone: 'text-fog' }
 }
 
-const smallBtn =
-  'rounded-lg bg-raised px-2.5 py-1 text-xs font-medium transition hover:bg-line'
+const smallBtn = 'rounded-lg bg-raised px-2.5 py-1 text-xs font-medium transition hover:bg-line'
 
 export default function PeoplePanel({ participants, userId, isHost, controlMode, me, actions }) {
   const hostOnly = controlMode === 'host'
-
-  const kick = (p) => {
-    if (window.confirm(`Remove ${p.name} from the room?`)) actions.kick(p.userId)
-  }
+  const [removingId, setRemovingId] = useState(null)
 
   return (
     <section className="rounded-3xl border border-line bg-panel p-5">
@@ -48,7 +45,7 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
           <p className="px-1 text-xs text-fog">
             {hostOnly
               ? 'Listeners can ask you for control, and you can take it back any time.'
-              : 'Anyone here can pause, skip and seek.'}
+              : 'Anyone here can pause, skip, seek and repeat.'}
           </p>
         </div>
       )}
@@ -90,40 +87,59 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
                 <p className={`text-xs ${status.tone}`}>{status.text}</p>
               </div>
 
-              {isHost && !mine && (
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {p.requested && (
-                    <>
-                      <button
-                        onClick={() => actions.grantControl(p.userId)}
-                        className="rounded-lg bg-sync px-2.5 py-1 text-xs font-semibold text-night transition hover:brightness-110"
-                      >
-                        Allow
-                      </button>
-                      <button onClick={() => actions.denyControl(p.userId)} className={smallBtn}>
-                        Decline
-                      </button>
-                    </>
-                  )}
-                  {!p.requested && hostOnly && (
+              {isHost &&
+                !mine &&
+                (removingId === p.userId ? (
+                  <div className="flex shrink-0 items-center gap-1.5">
                     <button
-                      onClick={() =>
-                        p.granted ? actions.revokeControl(p.userId) : actions.grantControl(p.userId)
-                      }
-                      className={smallBtn}
+                      onClick={() => {
+                        actions.kick(p.userId)
+                        setRemovingId(null)
+                      }}
+                      className="rounded-lg bg-red-500 px-2.5 py-1 text-xs font-semibold text-white transition hover:brightness-110"
                     >
-                      {p.granted ? 'Take back' : 'Allow'}
+                      Remove
                     </button>
-                  )}
-                  <button
-                    onClick={() => kick(p)}
-                    aria-label={`Remove ${p.name}`}
-                    className="grid h-7 w-7 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-red-300"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
+                    <button onClick={() => setRemovingId(null)} className={smallBtn}>
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {p.requested && (
+                      <>
+                        <button
+                          onClick={() => actions.grantControl(p.userId)}
+                          className="rounded-lg bg-sync px-2.5 py-1 text-xs font-semibold text-night transition hover:brightness-110"
+                        >
+                          Allow
+                        </button>
+                        <button onClick={() => actions.denyControl(p.userId)} className={smallBtn}>
+                          Decline
+                        </button>
+                      </>
+                    )}
+                    {!p.requested && hostOnly && (
+                      <button
+                        onClick={() =>
+                          p.granted
+                            ? actions.revokeControl(p.userId)
+                            : actions.grantControl(p.userId)
+                        }
+                        className={smallBtn}
+                      >
+                        {p.granted ? 'Take back' : 'Allow'}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setRemovingId(p.userId)}
+                      aria-label={`Remove ${p.name}`}
+                      className="grid h-7 w-7 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-red-300"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
             </li>
           )
         })}

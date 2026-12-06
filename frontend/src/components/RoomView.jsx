@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import Avatar from './Avatar'
-import ChatPanel from './ChatPanel'
+import ChatDock from './ChatDock'
 import LibraryPanel from './LibraryPanel'
 import Logo from './Logo'
 import MusicPanel from './MusicPanel'
 import PeoplePanel from './PeoplePanel'
 import PlaylistPanel from './PlaylistPanel'
 import QueuePanel from './QueuePanel'
+import ReactionBar from './ReactionBar'
 import ReactionLayer from './ReactionLayer'
 import SyncedPlayer from './SyncedPlayer'
+import ThemeToggle from './ThemeToggle'
 import { useAuth } from '../hooks/useAuth'
 import { useFavorites } from '../hooks/useFavorites'
 import { usePlaylists } from '../hooks/usePlaylists'
@@ -41,6 +43,8 @@ export default function RoomView({ roomCode }) {
     notices,
     messages,
     reactions,
+    unread,
+    clearUnread,
     getOffset,
     actions,
   } = useRoomSync({ code: roomCode, userId })
@@ -86,7 +90,7 @@ export default function RoomView({ roomCode }) {
 
           <div className="flex items-center gap-3">
             <span
-              className={`hidden items-center gap-2 text-sm sm:flex ${
+              className={`hidden items-center gap-2 text-sm md:flex ${
                 connected ? 'text-fog' : 'text-amber-300'
               }`}
             >
@@ -103,6 +107,7 @@ export default function RoomView({ roomCode }) {
                 {copied ? 'Link copied' : 'Copy invite link'}
               </span>
             </button>
+            <ThemeToggle />
             <Avatar name={user.name} size={32} />
           </div>
         </div>
@@ -159,6 +164,7 @@ export default function RoomView({ roomCode }) {
             onSeek={actions.seek}
             onNext={actions.next}
             onPrev={actions.prev}
+            onRepeat={actions.setRepeat}
             onEnded={actions.ended}
           />
 
@@ -179,14 +185,7 @@ export default function RoomView({ roomCode }) {
             me={me}
             actions={actions}
           />
-          <ChatPanel
-            messages={messages}
-            userId={userId}
-            isHost={isHost}
-            onSend={actions.sendMessage}
-            onReact={actions.sendReaction}
-            onDelete={actions.deleteMessage}
-          />
+          <ReactionBar onReact={actions.sendReaction} />
         </aside>
 
         <div className="min-w-0 lg:col-start-1">
@@ -246,6 +245,16 @@ export default function RoomView({ roomCode }) {
       </main>
 
       <ReactionLayer reactions={reactions} />
+
+      <ChatDock
+        messages={messages}
+        userId={userId}
+        isHost={isHost}
+        unread={unread}
+        onSeen={clearUnread}
+        onSend={actions.sendMessage}
+        onDelete={actions.deleteMessage}
+      />
 
       <div className="fixed right-4 top-20 z-50 space-y-2">
         {notices.map((n) => (

@@ -1,7 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { songKey } from '../lib/songs'
+import { input } from '../lib/ui'
 import SongRow from './SongRow'
+
+const softBtn =
+  'rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line disabled:opacity-40'
+const primaryBtn =
+  'rounded-lg bg-pulse px-3 py-1.5 text-sm font-semibold text-night transition hover:brightness-110 disabled:opacity-40'
 
 export default function PlaylistPanel({
   manager,
@@ -19,7 +25,12 @@ export default function PlaylistPanel({
   const [openId, setOpenId] = useState(null)
   const [detail, setDetail] = useState(null)
   const [detailError, setDetailError] = useState(false)
-  const [notice, setNotice] = useState('')
+  const [notice, setNotice] = useState(null) // { text, bad }
+  const [editingId, setEditingId] = useState(null)
+  const [editName, setEditName] = useState('')
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [savingQueue, setSavingQueue] = useState(false)
+  const [queueName, setQueueName] = useState('Room playlist')
 
   // Load the songs of the open playlist (and reload after any change)
   useEffect(() => {
@@ -41,27 +52,54 @@ export default function PlaylistPanel({
     }
   }, [openId, version])
 
-  const say = (text) => {
-    setNotice(text)
-    setTimeout(() => setNotice(''), 3000)
+  const say = (text, bad = false) => {
+    setNotice({ text, bad })
+    setTimeout(() => setNotice(null), 3500)
   }
+
+  const queueSongs = [nowPlaying, ...queue.map((q) => q.song)].filter(Boolean)
 
   const submitNew = async (e) => {
     e.preventDefault()
     if (!newName.trim()) return
     const res = await create(newName.trim())
-    if (res.error) return say(res.error)
+    if (res.error) return say(res.error, true)
     setNewName('')
     setOpenId(res.playlist.id)
   }
 
-  const saveQueue = async () => {
-    const songs = [nowPlaying, ...queue.map((q) => q.song)].filter(Boolean)
-    if (songs.length === 0) return say('Nothing to save yet. Play or queue some songs first.')
-    const name = window.prompt('Name for this playlist', 'Room playlist')
-    if (!name?.trim()) return
-    const res = await create(name.trim(), songs)
-    say(res.error ?? `Saved ${songs.length} song${songs.length === 1 ? '' : 's'} ✓`)
+  const submitSaveQueue = async (e) => {
+    e.preventDefault()
+    const name = queueName.trim()
+    if (!name) return
+    const res = await create(name, queueSongs)
+    if (res.error) return say(res.error, true)
+    setSavingQueue(false)
+    say(`Saved ${queueSongs.length} song${queueSongs.length === 1 ? '' : 's'} to "${name}".`)
+  }
+
+  const startRename = (pl) => {
+    setConfirmDeleteId(null)
+    setEditingId(pl.id)
+    setEditName(pl.name)
+  }
+
+  const submitRename = async (e, pl) => {
+    e.preventDefault()
+    const name = editName.trim()
+    if (!name) return
+    if (name !== pl.name) {
+      const res = await rename(pl.id, name)
+      if (res.error) return say(res.error, true)
+    }
+    setEditingId(null)
+  }
+
+  const deletePlaylist = async (pl) => {
+    const res = await remove(pl.id)
+    if (res.error) return say(res.error, true)
+    setConfirmDeleteId(null)
+    setOpenId(null)
   }
 
   const playAll = (songs) => {
@@ -70,123 +108,177 @@ export default function PlaylistPanel({
     if (songs.length > 1) onAddManyToQueue(songs.slice(1))
   }
 
-  const renamePlaylist = async (pl) => {
-    const name = window.prompt('Rename playlist', pl.name)
-    if (!name?.trim() || name.trim() === pl.name) return
-    const res = await rename(pl.id, name.trim())
-    if (res.error) say(res.error)
-  }
-
-  const deletePlaylist = async (pl) => {
-    if (!window.confirm(`Delete the playlist "${pl.name}"?`)) return
-    const res = await remove(pl.id)
-    if (res.error) return say(res.error)
-    setOpenId(null)
-  }
-
   const open = detail && detail.id === openId ? detail : null
 
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">My playlists</h2>
+    <section className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <form onSubmit={submitNew} className="flex min-w-0 flex-1 basis-64 gap-2">
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Name a new playlist"
+            aria-label="New playlist name"
+            maxLength={60}
+            className={input}
+          />
+          <button className="rounded-xl bg-pulse px-5 font-semibold text-night transition hover:brightness-110">
+            Create
+          </button>
+        </form>
         <button
-          onClick={saveQueue}
-          className="rounded-lg bg-zinc-800 px-3 py-1 text-sm hover:bg-zinc-700"
+          onClick={() => setSavingQueue((s) => !s)}
+          aria-expanded={savingQueue}
+          className="rounded-xl bg-raised px-4 py-2 text-sm font-medium transition hover:bg-line"
         >
-          💾 Save queue as playlist
+          Save queue as playlist
         </button>
       </div>
 
-      <form onSubmit={submitNew} className="mb-3 flex gap-2">
-        <input
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="New playlist name"
-          maxLength={60}
-          className="flex-1 rounded-lg bg-zinc-800 px-4 py-2 outline-none focus:ring-2 focus:ring-emerald-500"
-        />
-        <button className="rounded-lg bg-emerald-500 px-5 py-2 font-semibold text-black hover:bg-emerald-400">
-          Create
-        </button>
-      </form>
+      {savingQueue &&
+        (queueSongs.length === 0 ? (
+          <p className="rounded-2xl bg-raised/60 px-4 py-3 text-sm text-fog">
+            Nothing to save yet. Play or queue a few songs first.
+          </p>
+        ) : (
+          <form
+            onSubmit={submitSaveQueue}
+            className="flex flex-wrap items-center gap-2 rounded-2xl bg-raised/60 p-3"
+          >
+            <label htmlFor="queue-playlist-name" className="text-sm text-fog">
+              Save {queueSongs.length} {queueSongs.length === 1 ? 'song' : 'songs'} as
+            </label>
+            <input
+              id="queue-playlist-name"
+              value={queueName}
+              onChange={(e) => setQueueName(e.target.value)}
+              maxLength={60}
+              autoFocus
+              className={`${input} min-w-0 flex-1 basis-40 py-2`}
+            />
+            <button className={primaryBtn}>Save</button>
+            <button type="button" onClick={() => setSavingQueue(false)} className={softBtn}>
+              Cancel
+            </button>
+          </form>
+        ))}
 
-      {notice && <p className="mb-3 text-sm text-amber-400">{notice}</p>}
+      {notice && (
+        <p role="status" className={`text-sm ${notice.bad ? 'text-red-300' : 'text-sync'}`}>
+          {notice.text}
+        </p>
+      )}
 
       {playlists.length === 0 ? (
-        <p className="rounded-lg bg-zinc-800 p-4 text-sm text-zinc-400">
-          No playlists yet. Create one above, or tap "＋ Playlist" on any song.
+        <p className="rounded-2xl border border-dashed border-line px-5 py-6 text-fog">
+          No playlists yet. Name one above, or tap "+ Playlist" on any song.
         </p>
       ) : (
-        <ul className="space-y-2">
+        <ul className="space-y-3">
           {playlists.map((pl) => {
             const isOpen = openId === pl.id
+            const editing = editingId === pl.id
             return (
-              <li key={pl.id} className="rounded-lg bg-zinc-800">
-                <button
-                  onClick={() => setOpenId(isOpen ? null : pl.id)}
-                  aria-expanded={isOpen}
-                  className="flex w-full items-center gap-3 p-3 text-left"
-                >
-                  {pl.cover ? (
-                    <img src={pl.cover} alt="" className="h-12 w-12 shrink-0 rounded object-cover" />
-                  ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-zinc-700 text-xl">
-                      🎵
+              <li key={pl.id} className="rounded-2xl border border-line bg-panel">
+                {editing ? (
+                  <form
+                    onSubmit={(e) => submitRename(e, pl)}
+                    className="flex flex-wrap items-center gap-2 p-3"
+                  >
+                    <input
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Escape' && setEditingId(null)}
+                      aria-label="Playlist name"
+                      maxLength={60}
+                      autoFocus
+                      className={`${input} min-w-0 flex-1 basis-40 py-2`}
+                    />
+                    <button className={primaryBtn}>Save</button>
+                    <button type="button" onClick={() => setEditingId(null)} className={softBtn}>
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    onClick={() => setOpenId(isOpen ? null : pl.id)}
+                    aria-expanded={isOpen}
+                    className="flex w-full items-center gap-3 p-3 text-left"
+                  >
+                    {pl.cover ? (
+                      <img src={pl.cover} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" />
+                    ) : (
+                      <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-raised text-xl">
+                        ♪
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{pl.name}</p>
+                      <p className="text-sm text-fog">
+                        {pl.count} {pl.count === 1 ? 'song' : 'songs'}
+                      </p>
                     </div>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{pl.name}</p>
-                    <p className="text-xs text-zinc-400">
-                      {pl.count} {pl.count === 1 ? 'song' : 'songs'}
-                    </p>
-                  </div>
-                  <span className="text-zinc-500">{isOpen ? '▾' : '▸'}</span>
-                </button>
+                    <span className="text-fog" aria-hidden="true">
+                      {isOpen ? '▾' : '▸'}
+                    </span>
+                  </button>
+                )}
 
                 {isOpen && (
-                  <div className="space-y-3 border-t border-zinc-700 p-3">
+                  <div className="space-y-3 border-t border-line p-3">
                     {detailError ? (
-                      <p className="text-red-400">Could not load this playlist.</p>
+                      <p className="text-red-300">We couldn't load this playlist.</p>
                     ) : !open ? (
-                      <p className="text-zinc-400">Loading...</p>
+                      <p className="text-fog">Loading…</p>
                     ) : (
                       <>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            onClick={() => playAll(open.songs)}
-                            disabled={!canControl || open.songs.length === 0}
-                            className="rounded-lg bg-emerald-500 px-3 py-1 text-sm font-semibold text-black hover:bg-emerald-400 disabled:opacity-40"
-                          >
-                            ▶ Play
-                          </button>
-                          <button
-                            onClick={() => onAddManyToQueue(open.songs)}
-                            disabled={open.songs.length === 0}
-                            className="rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600 disabled:opacity-40"
-                          >
-                            Queue all
-                          </button>
-                          <button
-                            onClick={() => renamePlaylist(pl)}
-                            className="rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600"
-                          >
-                            Rename
-                          </button>
-                          <button
-                            onClick={() => deletePlaylist(pl)}
-                            className="rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-red-500"
-                          >
-                            Delete
-                          </button>
-                        </div>
+                        {confirmDeleteId === pl.id ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm text-fog">Delete "{pl.name}" for good?</span>
+                            <button
+                              onClick={() => deletePlaylist(pl)}
+                              className="rounded-lg bg-red-500 px-3 py-1.5 text-sm font-semibold text-white transition hover:brightness-110"
+                            >
+                              Yes, delete
+                            </button>
+                            <button onClick={() => setConfirmDeleteId(null)} className={softBtn}>
+                              Keep it
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              onClick={() => playAll(open.songs)}
+                              disabled={!canControl || open.songs.length === 0}
+                              className={primaryBtn}
+                            >
+                              Play
+                            </button>
+                            <button
+                              onClick={() => onAddManyToQueue(open.songs)}
+                              disabled={open.songs.length === 0}
+                              className={softBtn}
+                            >
+                              Queue all
+                            </button>
+                            <button onClick={() => startRename(pl)} className={softBtn}>
+                              Rename
+                            </button>
+                            <button
+                              onClick={() => setConfirmDeleteId(pl.id)}
+                              className={`${softBtn} hover:text-red-300`}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
 
                         {open.songs.length === 0 ? (
-                          <p className="text-sm text-zinc-400">
-                            Empty. Tap "＋ Playlist" on any song to add it here.
+                          <p className="text-sm text-fog">
+                            Empty. Tap "+ Playlist" on any song to add it here.
                           </p>
                         ) : (
-                          <ul className="space-y-2">
+                          <ul className="space-y-1">
                             {open.songs.map((song) => (
                               <SongRow
                                 key={songKey(song)}

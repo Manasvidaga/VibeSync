@@ -48,19 +48,18 @@ export default function LibraryPanel({
   const rowProps = { canControl, onToggleFavorite, onPlayNow, onAddToQueue, playlistTools }
 
   return (
-    <section>
-      <h2 className="mb-2 text-lg font-semibold">My music</h2>
-
-      <div className="mb-3 flex gap-2">
+    <section className="space-y-4">
+      <div className="flex w-fit rounded-xl bg-night p-1" role="group" aria-label="My music">
         {[
-          ['favorites', `♥ Favourites (${favorites.length})`],
-          ['recent', '🕘 Recently played'],
+          ['favorites', `Favourites (${favorites.length})`],
+          ['recent', 'Recently played'],
         ].map(([id, label]) => (
           <button
             key={id}
             onClick={() => setTab(id)}
-            className={`rounded-full px-4 py-1 text-sm font-medium ${
-              tab === id ? 'bg-emerald-500 text-black' : 'bg-zinc-800 text-zinc-300'
+            aria-pressed={tab === id}
+            className={`rounded-lg px-4 py-1.5 text-sm font-medium transition ${
+              tab === id ? 'bg-raised text-snow' : 'text-fog hover:text-snow'
             }`}
           >
             {label}
@@ -70,11 +69,11 @@ export default function LibraryPanel({
 
       {tab === 'favorites' &&
         (favorites.length === 0 ? (
-          <p className="rounded-lg bg-zinc-800 p-4 text-sm text-zinc-400">
-            No favourites yet. Tap the ♡ on any song to save it here.
+          <p className="rounded-2xl border border-dashed border-line px-5 py-6 text-fog">
+            No favourites yet. Tap the ♡ on any song to keep it here.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-1">
             {favorites.map((song) => (
               <SongRow
                 key={songKey(song)}
@@ -88,15 +87,15 @@ export default function LibraryPanel({
 
       {tab === 'recent' &&
         (historyError ? (
-          <p className="text-red-400">Could not load your history.</p>
+          <p className="text-red-300">We couldn't load your history.</p>
         ) : history === null ? (
-          <p className="text-zinc-400">Loading...</p>
+          <p className="text-fog">Loading…</p>
         ) : history.length === 0 ? (
-          <p className="rounded-lg bg-zinc-800 p-4 text-sm text-zinc-400">
+          <p className="rounded-2xl border border-dashed border-line px-5 py-6 text-fog">
             Nothing here yet. Songs you listen to in rooms will show up here.
           </p>
         ) : (
-          <ul className="space-y-2">
+          <ul className="space-y-1">
             {history.map((h, i) => (
               <SongRow
                 key={`${songKey(h.song)}-${i}`}

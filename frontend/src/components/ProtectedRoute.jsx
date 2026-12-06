@@ -6,7 +6,7 @@ export default function ProtectedRoute({ children }) {
   const location = useLocation()
 
   if (loading) {
-    return <div className="min-h-screen bg-zinc-900 p-6 text-zinc-400">Loading...</div>
+    return <div className="grid min-h-screen place-items-center text-fog">Loading…</div>
   }
   // Remember where they were going, so an invite link still works after login
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />

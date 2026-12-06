@@ -30,7 +30,7 @@ export default function SyncWaves({ className = '' }) {
         strokeLinejoin="round"
         className="wave-scroll"
       />
-      <g className="wave-lock" style={{ mixBlendMode: 'screen' }}>
+      <g className="wave-lock">
         <path
           d={PATH}
           fill="none"

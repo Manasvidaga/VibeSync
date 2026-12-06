@@ -28,6 +28,7 @@ export function useRoomSync({ code, userId }) {
   const [notices, setNotices] = useState([])
   const [messages, setMessages] = useState([])
   const [reactions, setReactions] = useState([])
+  const [unread, setUnread] = useState(0)
   const offsetRef = useRef(0)
   const joinRef = useRef(null)
 
@@ -73,8 +74,10 @@ export function useRoomSync({ code, userId }) {
       setNotices((n) => [...n.slice(-3), { id, text }])
       setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 4000)
     }
-    const onMessage = (msg) =>
+    const onMessage = (msg) => {
       setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
+      if (msg.userId !== userId) setUnread((n) => n + 1)
+    }
     const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
     const onReaction = (r) => {
       const item = { ...r, left: 10 + Math.random() * 80 }
@@ -113,9 +116,10 @@ export function useRoomSync({ code, userId }) {
       socket.off('room:kicked', onKicked)
       socket.disconnect()
     }
-  }, [code])
+  }, [code, userId])
 
   const getOffset = useCallback(() => offsetRef.current, [])
+  const clearUnread = useCallback(() => setUnread(0), [])
 
   // Send with an acknowledgement; rejoin and retry once if the server lost us
   const send = useCallback(async (event, payload) => {
@@ -144,6 +148,7 @@ export function useRoomSync({ code, userId }) {
     seek: (position) => socket.emit('playback:seek', { position }),
     next: () => socket.emit('playback:next', {}),
     prev: () => socket.emit('playback:prev', {}),
+    setRepeat: (mode) => socket.emit('playback:repeat', { mode }),
     ended: (playId) => socket.emit('playback:ended', { playId }),
     sendMessage: (text) => send('chat:send', { text }),
     sendReaction: (emoji) => send('reaction:send', { emoji }),
@@ -167,6 +172,8 @@ export function useRoomSync({ code, userId }) {
     notices,
     messages,
     reactions,
+    unread,
+    clearUnread,
     getOffset,
     actions,
   }

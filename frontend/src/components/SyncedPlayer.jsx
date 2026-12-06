@@ -7,6 +7,9 @@ const DRIFT = 1.2 // seconds of drift we tolerate before jumping back in line
 const FIX_COOLDOWN_MS = 4000 // wait after a correction so we never fight ourselves
 const STALL_TICKS = 5 // x 500ms of "should be playing but isn't" before asking for a tap
 
+const REPEAT_NEXT = { off: 'all', all: 'one', one: 'off' }
+const REPEAT_LABEL = { off: 'Repeat off', all: 'Repeat all', one: 'Repeat song' }
+
 const fmt = (s = 0) => {
   const t = Math.max(0, Math.floor(s))
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
@@ -63,6 +66,7 @@ export default function SyncedPlayer({
   onSeek,
   onNext,
   onPrev,
+  onRepeat,
   onEnded,
 }) {
   const song = playback?.song
@@ -238,18 +242,21 @@ export default function SyncedPlayer({
   const upNext = playback.queue?.[0]
   const isYouTube = provider === 'youtube'
   const expanded = isYouTube && showVideo
+  const repeat = playback.repeat ?? 'off'
   const roundBtn =
     'grid h-11 w-11 place-items-center rounded-full bg-night/60 text-snow transition hover:bg-night disabled:opacity-40'
 
   return (
-    <section className="relative isolate overflow-hidden rounded-3xl border border-line bg-panel">
+    <section className="relative isolate rounded-3xl border border-line bg-panel">
+      {/* Soft glow taken from the album art, clipped to the rounded corners */}
       {song.artwork && (
-        <img
-          src={song.artwork}
-          alt=""
-          aria-hidden="true"
-          className="absolute inset-0 -z-10 h-full w-full scale-150 object-cover opacity-25 blur-3xl"
-        />
+        <div className="absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
+          <img
+            src={song.artwork}
+            alt=""
+            className="h-full w-full scale-150 object-cover opacity-25 blur-3xl"
+          />
+        </div>
       )}
 
       <div className="p-5 sm:p-7">
@@ -332,6 +339,21 @@ export default function SyncedPlayer({
                 className={roundBtn}
               >
                 <NextIcon />
+              </button>
+              <button
+                onClick={() => onRepeat(REPEAT_NEXT[repeat])}
+                disabled={!canControl}
+                aria-label={`${REPEAT_LABEL[repeat]}. Click to change.`}
+                title={REPEAT_LABEL[repeat]}
+                className={`flex h-11 items-center gap-2 rounded-full px-3.5 text-sm font-medium transition disabled:opacity-40 ${
+                  repeat === 'off'
+                    ? 'bg-night/60 text-fog hover:text-snow'
+                    : 'bg-pulse/20 text-pulse'
+                }`}
+              >
+                <RepeatIcon />
+                {repeat === 'one' && <span className="-ml-1 text-xs font-bold">1</span>}
+                <span className="hidden sm:inline">{REPEAT_LABEL[repeat]}</span>
               </button>
 
               <div className="ml-auto flex items-center gap-2">
@@ -434,6 +456,26 @@ function NextIcon() {
     <svg viewBox="0 0 24 24" fill="currentColor" className="h-5 w-5" aria-hidden="true">
       <path d="M16 5h2v14h-2z" />
       <path d="M4 5.5v13a1 1 0 0 0 1.6.8l9-6.5a1 1 0 0 0 0-1.6l-9-6.5A1 1 0 0 0 4 5.5z" />
+    </svg>
+  )
+}
+
+function RepeatIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M17 2l4 4-4 4" />
+      <path d="M3 11V9a3 3 0 0 1 3-3h15" />
+      <path d="M7 22l-4-4 4-4" />
+      <path d="M21 13v2a3 3 0 0 1-3 3H3" />
     </svg>
   )
 }

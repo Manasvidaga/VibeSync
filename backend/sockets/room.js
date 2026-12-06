@@ -23,6 +23,7 @@ function newState(room) {
     addedBy: null,
     playId: 0,
     ended: false,
+    repeat: 'off', // 'off' | 'one' | 'all'
     isPlaying: false,
     position: 0,
     updatedAt: Date.now(),
@@ -48,6 +49,7 @@ const publicState = (s) => ({
   serverTime: Date.now(),
   queue: s.queue,
   controlMode: s.controlMode,
+  repeat: s.repeat,
 })
 
 const listParticipants = (s) => {
@@ -89,7 +91,17 @@ function pushHistory(s) {
   if (s.history.length > MAX_HISTORY) s.history.shift()
 }
 
-function advance(s) {
+// Move on after a song ends (auto = true) or is skipped (auto = false)
+function advance(s, auto = false) {
+  // Repeat one: replay the same song when it ends (skipping still moves on)
+  if (auto && s.repeat === 'one' && s.song) {
+    startSong(s, s.song, s.addedBy)
+    return
+  }
+  // Repeat all: the finished song goes to the back of the queue
+  if (s.repeat === 'all' && s.song && s.queue.length < MAX_QUEUE) {
+    s.queue.push({ qid: randomUUID(), song: s.song, addedBy: s.addedBy })
+  }
   const next = s.queue.shift()
   if (next) {
     pushHistory(s)
@@ -360,12 +372,21 @@ export function registerRoomSockets(io) {
     socket.on('playback:next', control((s) => (s.song ? advance(s) : false)))
     socket.on('playback:prev', control((s) => previous(s)))
 
+        // Every client reports when its player finishes; only the first report counts
     socket.on(
       'playback:ended',
       control((s, { playId }) => {
         if (playId !== s.playId || !s.isPlaying) return false
-        advance(s)
+        advance(s, true)
       }, 'anyone')
+    )
+
+    socket.on(
+      'playback:repeat',
+      control((s, { mode }) => {
+        if (!['off', 'one', 'all'].includes(mode) || s.repeat === mode) return false
+        s.repeat = mode
+      })
     )
 
     // ---------- queue ----------

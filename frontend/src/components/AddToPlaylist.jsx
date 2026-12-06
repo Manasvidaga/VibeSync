@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { input } from '../lib/ui'
 
 export default function AddToPlaylist({ song, tools }) {
   const [open, setOpen] = useState(false)
@@ -29,7 +30,7 @@ export default function AddToPlaylist({ song, tools }) {
     setTimeout(() => {
       setMsg('')
       setOpen(false)
-    }, 1000)
+    }, 1100)
   }
 
   const add = async (playlist) => {
@@ -37,7 +38,7 @@ export default function AddToPlaylist({ song, tools }) {
     setBusy(true)
     const res = await tools.addSong(playlist.id, song)
     setBusy(false)
-    finish(res.error ?? (res.already ? `Already in ${playlist.name}` : `Added to ${playlist.name} ✓`))
+    finish(res.error ?? (res.already ? `Already in ${playlist.name}` : `Added to ${playlist.name}`))
   }
 
   const createNew = async (e) => {
@@ -47,7 +48,7 @@ export default function AddToPlaylist({ song, tools }) {
     const res = await tools.createWith(name.trim(), song)
     setBusy(false)
     if (!res.error) setName('')
-    finish(res.error ?? 'Saved to a new playlist ✓')
+    finish(res.error ?? `Saved to a new playlist, ${name.trim()}`)
   }
 
   return (
@@ -55,16 +56,16 @@ export default function AddToPlaylist({ song, tools }) {
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        title="Add to playlist"
-        className="rounded-lg bg-zinc-700 px-3 py-1 text-sm hover:bg-zinc-600"
+        title="Add to a playlist"
+        className="rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line"
       >
-        ＋ Playlist
+        + Playlist
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-64 rounded-lg border border-zinc-700 bg-zinc-900 p-2 shadow-xl">
+        <div className="absolute right-0 z-30 mt-2 w-64 rounded-2xl border border-line bg-panel p-2 shadow-xl">
           {msg ? (
-            <p className="p-2 text-sm text-emerald-400">{msg}</p>
+            <p className="p-2 text-sm text-sync">{msg}</p>
           ) : (
             <>
               {tools.playlists.length > 0 && (
@@ -73,10 +74,10 @@ export default function AddToPlaylist({ song, tools }) {
                     <li key={p.id}>
                       <button
                         onClick={() => add(p)}
-                        className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-sm hover:bg-zinc-800"
+                        className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm transition hover:bg-raised"
                       >
                         <span className="truncate">{p.name}</span>
-                        <span className="ml-2 shrink-0 text-xs text-zinc-500">{p.count}</span>
+                        <span className="ml-2 shrink-0 text-xs text-fog">{p.count}</span>
                       </button>
                     </li>
                   ))}
@@ -87,10 +88,11 @@ export default function AddToPlaylist({ song, tools }) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="New playlist name"
+                  aria-label="New playlist name"
                   maxLength={60}
-                  className="min-w-0 flex-1 rounded bg-zinc-800 px-2 py-1 text-sm outline-none focus:ring-1 focus:ring-emerald-500"
+                  className={`${input} min-w-0 py-1.5 text-sm`}
                 />
-                <button className="rounded bg-emerald-500 px-2 py-1 text-sm font-semibold text-black hover:bg-emerald-400">
+                <button className="rounded-lg bg-pulse px-3 text-sm font-semibold text-night transition hover:brightness-110">
                   Create
                 </button>
               </form>
