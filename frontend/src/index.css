@@ -4,36 +4,36 @@
   --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
   --font-display: "Bricolage Grotesque", "Figtree", ui-sans-serif, system-ui, sans-serif;
 
-  /* Dark (default) */
-  --color-night: #15102b;
-  --color-panel: #1f1840;
-  --color-raised: #2b2358;
-  --color-line: #3a3170;
-  --color-fog: #a9a1d1;
-  --color-snow: #f5f2ff;
-  --color-pulse: #ff5d8f;
-  --color-sync: #4cd7f6;
+  /* Dark: deep plum-brown with a clay accent */
+  --color-night: #1c1417;
+  --color-panel: #271c20;
+  --color-raised: #34262b;
+  --color-line: #47353b;
+  --color-fog: #bba5ab;
+  --color-snow: #f7ece7;
+  --color-pulse: #e8734a;
+  --color-sync: #ffc2a8;
 }
 
 :root {
-  --wave-blend: screen;
+  --glow: #3a2229;
 }
 
-/* Light: same names, softer lavender-white values */
+/* Light: warm cream and peach, deep clay accent, plum for secondary */
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-night: #f6f3ff;
-  --color-panel: #ffffff;
-  --color-raised: #ece7fc;
-  --color-line: #d9d1f2;
-  --color-fog: #655d8c;
-  --color-snow: #1b1535;
-  --color-pulse: #d11f63;
-  --color-sync: #0e7490;
+  --color-night: #f8eee8;
+  --color-panel: #fffaf6;
+  --color-raised: #f3e4da;
+  --color-line: #ead9cf;
+  --color-fog: #6f5a61;
+  --color-snow: #2a1d22;
+  --color-pulse: #b8451f;
+  --color-sync: #7a3e5a;
   /* warning and error text need darker shades on a light background */
   --color-red-300: #b91c1c;
   --color-amber-300: #b45309;
-  --wave-blend: multiply;
+  --glow: #ffe3d2;
 }
 
 html {
@@ -42,7 +42,9 @@ html {
 
 body {
   margin: 0;
-  background: var(--color-night);
+  background-color: var(--color-night);
+  background-image: radial-gradient(1100px 620px at 8% -6%, var(--glow), transparent 62%);
+  background-repeat: no-repeat;
   color: var(--color-snow);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
@@ -83,34 +85,7 @@ body {
   animation: float-up 3s ease-out forwards;
 }
 
-/* Home page: two waves slide into alignment once, then move together */
-@keyframes wave-scroll {
-  to {
-    transform: translateX(-150px);
-  }
-}
-
-@keyframes wave-lock {
-  from {
-    transform: translateX(75px);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-.wave-scroll {
-  animation: wave-scroll 6s linear infinite;
-}
-
-.wave-lock {
-  mix-blend-mode: var(--wave-blend);
-  animation: wave-lock 2.8s 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .wave-scroll,
-  .wave-lock,
   .float-up {
     animation: none;
   }
