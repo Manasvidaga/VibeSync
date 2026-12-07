@@ -1,3 +1,9 @@
+import { useEffect, useState } from 'react'
+
+const LENGTH = 221 // 3:41 in seconds
+
+const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
 function Icon({ d, stroke = false, className = 'h-4 w-4' }) {
   return (
     <svg
@@ -15,25 +21,71 @@ function Icon({ d, stroke = false, className = 'h-4 w-4' }) {
   )
 }
 
+function Headphones({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+      <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+    </svg>
+  )
+}
+
+// A progress line whose fill and knob glide along together
+function Progress({ pct, reset }) {
+  const motion = reset ? 'none' : undefined
+  return (
+    <div className="relative h-1.5 rounded-full bg-line">
+      <div
+        className="h-full rounded-full bg-pulse transition-[width] duration-1000 ease-linear"
+        style={{ width: `${pct}%`, transition: motion }}
+      />
+      <span
+        className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pulse shadow transition-[left] duration-1000 ease-linear"
+        style={{ left: `${pct}%`, transition: motion }}
+      />
+    </div>
+  )
+}
+
 export default function HeroMock() {
+  const [t, setT] = useState(84) // starts at 1:24
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const id = setInterval(() => setT((s) => (s + 1) % LENGTH), 1000)
+    return () => clearInterval(id)
+  }, [])
+
+  const pct = (t / LENGTH) * 100
+  const reset = t === 0
+
   return (
     <div
       aria-hidden="true"
       className="relative hidden h-[30rem] min-w-0 flex-1 basis-[28rem] md:block"
     >
-      <div className="absolute left-0 top-12 w-[78%] -rotate-3 rounded-[1.75rem] border border-line bg-panel p-5 shadow-2xl shadow-pulse/10">
+      <div className="absolute left-0 top-12 w-[76%] -rotate-3 rounded-[1.75rem] border border-line bg-panel p-5 pr-[14%] shadow-2xl shadow-pulse/10">
         <div className="flex justify-between text-sm text-fog">
           <span>Room K7Q2MX</span>
           <span>Pune, 9:41 PM</span>
         </div>
 
         <div className="mt-4 flex gap-5">
-          <div className="grid h-36 w-36 shrink-0 place-items-center rounded-2xl bg-pulse">
-            <div className="h-16 w-16 rounded-full bg-white/30" />
+          <div className="grid h-32 w-32 shrink-0 place-items-center rounded-2xl bg-pulse text-white shadow-lg shadow-pulse/30">
+            <Headphones className="h-20 w-20" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm text-fog">Added by Asha</p>
-            <p className="font-display text-2xl font-extrabold leading-tight">
+            <p className="font-display text-xl font-extrabold leading-tight">
               Slow Dancing in the Rain
             </p>
             <p className="text-fog">Nila Rae</p>
@@ -41,8 +93,8 @@ export default function HeroMock() {
               <span className="grid h-9 w-9 place-items-center rounded-full border border-line text-snow">
                 <Icon d="M6 6h2v12H6zM20 6v12L9.5 12z" />
               </span>
-              <span className="grid h-11 w-11 place-items-center rounded-full bg-pulse text-night">
-                <Icon d="M8 5v14l11-7z" className="h-5 w-5" />
+              <span className="grid h-11 w-11 place-items-center rounded-full bg-pulse text-white">
+                <Icon d="M7 5h4v14H7zM13 5h4v14h-4z" className="h-5 w-5" />
               </span>
               <span className="grid h-9 w-9 place-items-center rounded-full border border-line text-snow">
                 <Icon d="M16 6h2v12h-2zM4 6v12l10.5-6z" />
@@ -57,29 +109,29 @@ export default function HeroMock() {
           </div>
         </div>
 
-        <div className="mt-8 h-1.5 rounded-full bg-line">
-          <div className="h-full w-[38%] rounded-full bg-pulse" />
-        </div>
-        <div className="mt-1.5 flex justify-between text-sm text-fog">
-          <span>1:24</span>
-          <span>3:41</span>
+        <div className="mt-8">
+          <Progress pct={pct} reset={reset} />
+          <div className="mt-2 flex justify-between text-sm tabular-nums text-fog">
+            <span>{fmt(t)}</span>
+            <span>{fmt(LENGTH)}</span>
+          </div>
         </div>
       </div>
 
-      <div className="absolute right-0 top-32 w-[38%] rotate-[4deg] rounded-[1.9rem] border border-line bg-panel p-4 shadow-2xl shadow-pulse/10">
+      <div className="absolute right-0 top-32 w-[36%] rotate-[4deg] rounded-[1.9rem] border border-line bg-panel p-4 shadow-2xl shadow-pulse/10">
         <p className="text-center text-sm text-fog">Lisbon, 5:11 PM</p>
         <div className="my-3 flex items-center gap-2.5">
-          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-pulse">
-            <div className="h-5 w-5 rounded-full bg-white/30" />
+          <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-pulse text-white">
+            <Headphones className="h-6 w-6" />
           </div>
-          <div className="h-1.5 flex-1 rounded-full bg-line">
-            <div className="h-full w-[38%] rounded-full bg-pulse" />
+          <div className="min-w-0 flex-1">
+            <Progress pct={pct} reset={reset} />
           </div>
         </div>
         <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-sm">
           Ready for the chorus?
         </p>
-        <p className="my-1.5 ml-auto w-fit rounded-2xl bg-pulse px-3 py-1.5 text-sm text-night">
+        <p className="my-1.5 ml-auto w-fit rounded-2xl bg-pulse px-3 py-1.5 text-sm text-white">
           Queued two more
         </p>
         <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-sm">
