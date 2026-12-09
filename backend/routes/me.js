@@ -7,6 +7,9 @@ import RoomVisit from '../models/RoomVisit.js'
 import Room from '../models/Room.js'
 import { requireAuth } from '../lib/auth.js'
 import { cleanSong, songKey } from '../lib/songs.js'
+import Message from '../models/Message.js'
+import RoomSignal from '../models/RoomSignal.js'
+import { closeRoomLive } from '../lib/roomRegistry.js'
 
 const router = express.Router()
 router.use(requireAuth)
@@ -77,11 +80,9 @@ router.delete('/favorites/:provider/:id', async (req, res) => {
 
 // Rooms this user joined recently (skips rooms that no longer exist)
 router.get('/rooms', async (req, res) => {
+  const userId = String(req.user._id)
   try {
-    const visits = await RoomVisit.find({ userId: String(req.user._id) })
-      .sort({ lastVisitedAt: -1 })
-      .limit(10)
-      .lean()
+    const visits = await RoomVisit.find({ userId }).sort({ lastVisitedAt: -1 }).limit(10).lean()
     const rooms = await Room.find({ code: { $in: visits.map((v) => v.roomCode) } }).lean()
     const byCode = new Map(rooms.map((r) => [r.code, r]))
     res.json(
@@ -90,6 +91,7 @@ router.get('/rooms', async (req, res) => {
         .map((v) => ({
           code: v.roomCode,
           hostName: byCode.get(v.roomCode).hostName,
+          isHost: byCode.get(v.roomCode).hostId === userId,
           lastVisitedAt: v.lastVisitedAt,
         }))
     )
@@ -253,6 +255,29 @@ router.delete('/playlists/:id/songs/:provider/:songId', async (req, res) => {
   } catch (err) {
     console.error('Remove from playlist failed:', err.message)
     res.status(500).json({ error: 'Could not remove the song' })
+  }
+})
+// The host deletes a room for everyone; anyone else just removes it from their own list
+router.delete('/rooms/:code', async (req, res) => {
+  const code = String(req.params.code).toUpperCase()
+  const userId = String(req.user._id)
+  try {
+    const room = await Room.findOne({ code })
+    if (room && room.hostId === userId) {
+      await Promise.all([
+        Room.deleteOne({ code }),
+        Message.deleteMany({ roomCode: code }),
+        RoomSignal.deleteMany({ roomCode: code }),
+        RoomVisit.deleteMany({ roomCode: code }),
+      ])
+      closeRoomLive(code)
+      return res.json({ ok: true, deleted: true })
+    }
+    await RoomVisit.deleteOne({ userId, roomCode: code })
+    res.json({ ok: true, deleted: false })
+  } catch (err) {
+    console.error('Delete room failed:', err.message)
+    res.status(500).json({ error: 'Could not remove the room' })
   }
 })
 

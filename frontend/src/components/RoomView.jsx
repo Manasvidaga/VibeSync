@@ -38,6 +38,7 @@ export default function RoomView({ roomCode }) {
     connected,
     error,
     kicked,
+    closed,
     sessionExpired,
     isHost,
     participants,
@@ -63,14 +64,18 @@ export default function RoomView({ roomCode }) {
     setTimeout(() => setCopied(false), 2000)
   }
 
-  if (kicked || sessionExpired) {
+  if (kicked || closed || sessionExpired) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 text-center">
         <Logo />
         <h1 className="font-display text-3xl font-extrabold">
-          {kicked ? 'The host removed you from this room' : 'Your session expired'}
+          {kicked
+            ? 'The host removed you from this room'
+            : closed
+              ? 'The host closed this room'
+              : 'Your session expired'}
         </h1>
-        {kicked ? (
+        {kicked || closed ? (
           <Link to="/" className={btnPrimary}>
             Back to home
           </Link>

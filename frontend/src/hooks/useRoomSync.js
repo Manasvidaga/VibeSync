@@ -22,6 +22,7 @@ export function useRoomSync({ code, userId }) {
   const [connected, setConnected] = useState(false)
   const [error, setError] = useState('')
   const [kicked, setKicked] = useState(false)
+  const [closed, setClosed] = useState(false)
   const [sessionExpired, setSessionExpired] = useState(false)
   const [participants, setParticipants] = useState([])
   const [playback, setPlayback] = useState(null)
@@ -89,6 +90,11 @@ export function useRoomSync({ code, userId }) {
       socket.disconnect() // a manual disconnect does not auto-reconnect
     }
 
+    const onClosed = () => {
+      setClosed(true)
+      socket.disconnect()
+    }
+
     socket.on('connect', onConnect)
     socket.on('disconnect', onDisconnect)
     socket.on('connect_error', onConnectError)
@@ -99,6 +105,7 @@ export function useRoomSync({ code, userId }) {
     socket.on('chat:deleted', onDeleted)
     socket.on('reaction', onReaction)
     socket.on('room:kicked', onKicked)
+    socket.on('room:closed', onClosed)
     socket.connect()
 
     return () => {
@@ -114,6 +121,7 @@ export function useRoomSync({ code, userId }) {
       socket.off('chat:deleted', onDeleted)
       socket.off('reaction', onReaction)
       socket.off('room:kicked', onKicked)
+      socket.off('room:closed', onClosed)
       socket.disconnect()
     }
   }, [code, userId])
@@ -166,6 +174,7 @@ export function useRoomSync({ code, userId }) {
     connected,
     error,
     kicked,
+    closed,
     sessionExpired,
     isHost,
     participants,

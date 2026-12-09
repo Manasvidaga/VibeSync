@@ -9,6 +9,7 @@ import RoomVisit from '../models/RoomVisit.js'
 import { cleanSong, songKey } from '../lib/songs.js'
 import { verifyToken } from '../lib/auth.js'
 import { autoplayNext, registerRecSockets } from './recommendations.js'
+import { setRoomCloser } from '../lib/roomRegistry.js'
 
 import {
   recordRoomAdd,
@@ -201,6 +202,23 @@ function enqueue(s, song, who) {
 }
 
 export function registerRoomSockets(io) {
+
+    // Lets the REST API close a room that is live right now: tell everyone, then drop its state
+  setRoomCloser((code) => {
+    const state = rooms.get(code)
+    if (state) clearTimeout(state.cleanupTimer)
+    rooms.delete(code)
+
+    const ids = [...(io.sockets.adapter.rooms.get(code) ?? [])]
+    io.to(code).emit('room:closed')
+    for (const id of ids) {
+      const s = io.sockets.sockets.get(id)
+      if (s) {
+        s.data.code = null
+        s.leave(code)
+      }
+    }
+  })
   // Every socket must present a valid login token before it can connect
   io.use(async (socket, next) => {
     try {
