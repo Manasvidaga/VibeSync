@@ -6,6 +6,18 @@ const MAX = 500
 const RETRY_MS = 5 * 60 * 1000
 
 const fallback = (song) => {
+  // Songs we picked ourselves already carry the exact artist and title from Deezer
+  if (song.known?.artist && song.known?.track) {
+    return {
+      artist: song.known.artist,
+      track: song.known.track,
+      artistId: null,
+      bpm: 0,
+      genre: null,
+      matched: true,
+      via: 'known',
+    }
+  }
   const p = parseSong(song)
   return { artist: p.artist, track: p.track, artistId: null, bpm: 0, genre: null, matched: false }
 }
@@ -32,7 +44,10 @@ async function fromCredits(song, parsed, names) {
 }
 
 async function work(song) {
-  const parsed = parseSong(song)
+  const parsed =
+    song.known?.artist && song.known?.track
+      ? { artist: song.known.artist, track: song.known.track, fromTitle: true }
+      : parseSong(song)
   if (!parsed.track) return fallback(song)
   const names = creditedNames(song.title)
 

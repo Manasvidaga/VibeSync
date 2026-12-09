@@ -149,6 +149,7 @@ export function useRoomSync({ code, userId }) {
     next: () => socket.emit('playback:next', {}),
     prev: () => socket.emit('playback:prev', {}),
     setRepeat: (mode) => socket.emit('playback:repeat', { mode }),
+    setAutoplay: (on) => socket.emit('playback:autoplay', { on }),
     ended: (playId) => socket.emit('playback:ended', { playId }),
     sendMessage: (text) => send('chat:send', { text }),
     sendReaction: (emoji) => send('reaction:send', { emoji }),

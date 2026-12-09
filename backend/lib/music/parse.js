@@ -2,7 +2,9 @@ const JUNK =
   /\s*[([][^)\]]*\b(official|lyrics?|lyric video|audio|video|visuali[sz]er|hd|hq|4k|mv|remaster(ed)?|full song)\b[^)\]]*[)\]]/gi
 
 // "Film Version", "Remix", "Acoustic Version": a label for a version, not a song title
-const VERSION_LABEL = /^(\w+\s+)?(version|remix|reprise|edit|mix|cut|theme)\b/i
+// "Film Version", "From Loveyatri", "Acoustic": a label for a version, not a song title
+const VERSION_LABEL =
+  /^(from\b|(\w+\s+)?(version|remix|reprise|edit|mix|cut|theme)\b|(unplugged|acoustic|lo-?fi|slowed|reverb|instrumental|remastered)\b)/i
 
 // Trailing noise such as "Video Song", "Full Song", "Lyrical Video", "Official Music Video".
 // The first pattern needs a qualifier word, so real titles like "Love Song" are kept.

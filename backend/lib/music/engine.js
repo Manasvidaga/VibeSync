@@ -19,7 +19,7 @@ const clamp = (n) => Math.max(0, Math.min(1, n))
 export async function recommend({ roomCode, userId, current, queue, history }) {
   if (!musicDataEnabled()) return { enabled: false, items: [] }
 
-  const ctx = current ? await identify(current) : null
+  const identified = current ? await identify(current) : null
   const signals = await RoomSignal.find({ roomCode }).sort({ updatedAt: -1 }).limit(300).lean()
 
   // Never recommend: the current song, queued songs, or anything played recently
@@ -27,6 +27,9 @@ export async function recommend({ roomCode, userId, current, queue, history }) {
     [current, ...queue.map((q) => q.song), ...history.map((h) => h.song)].filter(Boolean).map(identify)
   )
   const exclude = new Set(known.map((c) => trackKey(c.artist, c.track)))
+    // If the current song can't be identified, base suggestions on the latest earlier one that could be
+  const pastCtx = await Promise.all(history.map((h) => identify(h.song)))
+  const ctx = identified?.matched ? identified : [...pastCtx].reverse().find((c) => c.matched) || identified
   const cutoff = Date.now() - RECENT_MS
   for (const s of signals) {
     if (s.lastPlayedAt && s.lastPlayedAt.getTime() > cutoff) exclude.add(s.key)

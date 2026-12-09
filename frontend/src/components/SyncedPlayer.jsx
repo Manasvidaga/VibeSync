@@ -67,6 +67,7 @@ export default function SyncedPlayer({
   onNext,
   onPrev,
   onRepeat,
+  onAutoplay,
   onEnded,
 }) {
   const song = playback?.song
@@ -404,6 +405,21 @@ export default function SyncedPlayer({
             )}
           </p>
           <div className="flex gap-2">
+                        {onAutoplay && (
+              <button
+                onClick={() => onAutoplay(!(playback.autoplay ?? true))}
+                disabled={!canControl}
+                aria-pressed={playback.autoplay ?? true}
+                title="When the queue runs out, play a recommended song"
+                className={`rounded-lg px-3 py-1.5 transition disabled:opacity-40 ${
+                  (playback.autoplay ?? true)
+                    ? 'bg-pulse/20 text-pulse'
+                    : 'bg-night/60 text-fog hover:text-snow'
+                }`}
+              >
+                Autoplay {(playback.autoplay ?? true) ? 'on' : 'off'}
+              </button>
+            )}
             <button
               onClick={() => apply(true)}
               className="rounded-lg bg-night/60 px-3 py-1.5 text-fog transition hover:text-snow"

@@ -168,6 +168,7 @@ export default function RoomView({ roomCode }) {
             onNext={actions.next}
             onPrev={actions.prev}
             onRepeat={actions.setRepeat}
+            onAutoplay={actions.setAutoplay}
             onEnded={actions.ended}
           />
 

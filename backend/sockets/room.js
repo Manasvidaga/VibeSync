@@ -8,7 +8,7 @@ import ListeningHistory from '../models/ListeningHistory.js'
 import RoomVisit from '../models/RoomVisit.js'
 import { cleanSong, songKey } from '../lib/songs.js'
 import { verifyToken } from '../lib/auth.js'
-import { registerRecSockets } from './recommendations.js'
+import { autoplayNext, registerRecSockets } from './recommendations.js'
 
 import {
   recordRoomAdd,
@@ -30,6 +30,8 @@ function newState(room) {
     playId: 0,
     ended: false,
     repeat: 'off', // 'off' | 'one' | 'all'
+    autoplay: true, // when the queue runs out, play a recommended song
+    autoplaying: false, // true while a pick is being made
     isPlaying: false,
     position: 0,
     updatedAt: Date.now(),
@@ -56,6 +58,7 @@ const publicState = (s) => ({
   queue: s.queue,
   controlMode: s.controlMode,
   repeat: s.repeat,
+  autoplay: s.autoplay,
 })
 
 const listParticipants = (s) => {
@@ -250,6 +253,10 @@ export function registerRoomSockets(io) {
 
     sendParticipants(code, state)
   }
+    // Called when a song ends or is skipped; starts a recommended song if the queue is empty
+  const maybeAutoplay = (s) => {
+    if (s.ended) autoplayNext({ io, code: s.code, state: s, enqueue, recordPlays, publicState })
+  }
 
   io.on('connection', (socket) => {
     socket.on('time:sync', (ack) => ack?.(Date.now()))
@@ -406,7 +413,14 @@ export function registerRoomSockets(io) {
       })
     )
 
-    socket.on('playback:next', control((s) => (s.song ? advance(s) : false)))
+        socket.on(
+      'playback:next',
+      control((s) => {
+        if (!s.song) return false
+        advance(s)
+        maybeAutoplay(s)
+      })
+    )
     socket.on('playback:prev', control((s) => previous(s)))
 
         // Every client reports when its player finishes; only the first report counts
@@ -415,7 +429,16 @@ export function registerRoomSockets(io) {
       control((s, { playId }) => {
         if (playId !== s.playId || !s.isPlaying) return false
         advance(s, true)
+        maybeAutoplay(s)
       }, 'anyone')
+    )
+
+    socket.on(
+      'playback:autoplay',
+      control((s, { on }) => {
+        if (typeof on !== 'boolean' || s.autoplay === on) return false
+        s.autoplay = on
+      })
     )
 
     socket.on(
