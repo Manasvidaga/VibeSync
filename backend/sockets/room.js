@@ -8,6 +8,12 @@ import ListeningHistory from '../models/ListeningHistory.js'
 import RoomVisit from '../models/RoomVisit.js'
 import { cleanSong, songKey } from '../lib/songs.js'
 import { verifyToken } from '../lib/auth.js'
+import { registerRecSockets } from './recommendations.js'
+
+import {
+  recordRoomAdd,
+  recordRoomPlay,
+} from '../lib/music/signals.js'
 
 const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
@@ -151,6 +157,7 @@ function rateLimited(socket, key, max, windowMs) {
 // Save the song that just started to every listener's history
 function recordPlays(state) {
   if (!state.song) return
+  recordRoomPlay(state.code, state.song)
   const users = new Set([...state.members.values()].map((m) => m.userId))
   if (users.size === 0) return
 
@@ -168,6 +175,27 @@ function recordPlays(state) {
   )
 }
 
+// Add a song to the queue,
+// or start it immediately if nothing is playing.
+function enqueue(s, song, who) {
+  if (!s.song || s.ended) {
+    pushHistory(s)
+    startSong(s, song, who.name)
+    return true
+  }
+
+  if (s.queue.length >= MAX_QUEUE) {
+    return false
+  }
+
+  s.queue.push({
+    qid: randomUUID(),
+    song,
+    addedBy: who.name,
+  })
+
+  return true
+}
 
 export function registerRoomSockets(io) {
   // Every socket must present a valid login token before it can connect
@@ -232,6 +260,15 @@ export function registerRoomSockets(io) {
       const who = state && state.members.get(socket.id)
       return { code, state, who }
     }
+    registerRecSockets({
+  io,
+  socket,
+  context,
+  rateLimited,
+  publicState,
+  enqueue,
+  recordPlays,
+})
 
     socket.on('room:join', async ({ code } = {}, ack) => {
       try {
@@ -409,9 +446,9 @@ export function registerRoomSockets(io) {
           song: clean,
           addedBy: who.name,
         })
+        recordRoomAdd(s.code, clean)
       }, 'anyone')
     )
-
         socket.on(
       'queue:addMany',
       control((s, { songs }, who) => {
@@ -429,6 +466,7 @@ export function registerRoomSockets(io) {
           }
           if (s.queue.length >= MAX_QUEUE) break
           s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
+          recordRoomAdd(s.code, clean)
           changed = true
         }
         if (!changed) return false

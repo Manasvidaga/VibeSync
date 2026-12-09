@@ -18,6 +18,8 @@ import { usePlaylists } from '../hooks/usePlaylists'
 import { useRoomSync } from '../hooks/useRoomSync'
 import { songKey } from '../lib/songs'
 import { btnPrimary } from '../lib/ui'
+import RecommendationPanel from './RecommendationPanel'
+import { useRecommendations } from '../hooks/useRecommendations'
 
 const TABS = [
   ['search', 'Search'],
@@ -53,6 +55,7 @@ export default function RoomView({ roomCode }) {
   const hostOnly = playback?.controlMode === 'host'
   const canControl = isHost || !hostOnly || Boolean(me?.granted)
   const current = playback?.song
+  const recs = useRecommendations(playback?.playId)
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -173,6 +176,15 @@ export default function RoomView({ roomCode }) {
             canControl={canControl}
             onRemove={actions.removeFromQueue}
             onMove={actions.moveInQueue}
+          />
+          <RecommendationPanel
+            status={recs.status}
+            enabled={recs.enabled}
+            items={recs.items}
+            basis={recs.basis}
+            onRefresh={recs.refresh}
+            onVote={recs.vote}
+            onAdd={recs.add}
           />
         </div>
 
