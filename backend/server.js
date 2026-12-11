@@ -7,16 +7,24 @@ import dotenv from 'dotenv'
 import authRouter from './routes/auth.js'
 import musicRouter from './routes/music.js'
 import roomsRouter from './routes/rooms.js'
+import meRouter from './routes/me.js'
 import { requireAuth } from './lib/auth.js'
 import { registerRoomSockets } from './sockets/room.js'
-import meRouter from './routes/me.js'
 
 dotenv.config()
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-  console.error('JWT_SECRET is missing or too short. Use at least 32 random characters in backend/.env')
+  console.error('JWT_SECRET is missing or too short. Use at least 32 random characters.')
   process.exit(1)
 }
+
+// Websites allowed to talk to this server. Set CLIENT_URL (comma-separated for several).
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean)
+
+process.on('unhandledRejection', (err) => console.error('Unhandled rejection:', err))
 
 mongoose
   .connect(process.env.MONGO_URI)
@@ -24,7 +32,8 @@ mongoose
   .catch((err) => console.error('MongoDB connection error:', err.message))
 
 const app = express()
-app.use(cors({ origin: 'http://localhost:5173' }))
+app.set('trust proxy', 1) // behind Render's proxy, so rate limits see real client addresses
+app.use(cors({ origin: allowedOrigins }))
 app.use(express.json())
 
 app.use('/api/auth', authRouter)
@@ -32,11 +41,10 @@ app.use('/api/music', requireAuth, musicRouter)
 app.use('/api/rooms', roomsRouter)
 app.use('/api/me', meRouter)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
+app.get('/', (req, res) => res.send('VibeSync API is running'))
 
 const server = http.createServer(app)
-const io = new Server(server, {
-  cors: { origin: 'http://localhost:5173' },
-})
+const io = new Server(server, { cors: { origin: allowedOrigins } })
 registerRoomSockets(io)
 
 const PORT = process.env.PORT || 5000
