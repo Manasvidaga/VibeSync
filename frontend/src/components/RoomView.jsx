@@ -45,6 +45,7 @@ export default function RoomView({ roomCode }) {
     playback,
     notices,
     messages,
+    popups,
     reactions,
     unread,
     clearUnread,
@@ -286,6 +287,7 @@ export default function RoomView({ roomCode }) {
         roomCode={roomCode}
         onClear={actions.clearChat}
         messages={messages}
+        popups={popups}
         userId={userId}
         isHost={isHost}
         unread={unread}

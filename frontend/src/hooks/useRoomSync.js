@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { socket } from '../lib/socket'
+import { alertsOn, notifyDesktop } from '../lib/chatAlerts'
 
 // Estimate (server clock - client clock) using the fastest of a few pings
 async function measureClockOffset() {
@@ -30,6 +31,7 @@ export function useRoomSync({ code, userId }) {
   const [messages, setMessages] = useState([])
   const [reactions, setReactions] = useState([])
   const [unread, setUnread] = useState(0)
+  const [popups, setPopups] = useState([])
   const offsetRef = useRef(0)
   const joinRef = useRef(null)
 
@@ -77,12 +79,24 @@ export function useRoomSync({ code, userId }) {
     }
     const onMessage = (msg) => {
       setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
-      if (msg.userId !== userId) setUnread((n) => n + 1)
+      if (msg.userId === userId) return
+
+      setUnread((n) => n + 1)
+      if (alertsOn()) {
+        const id = msg.id
+        setPopups((list) => [
+          ...list.filter((p) => p.id !== id).slice(-2),
+          { id, name: msg.name, text: msg.text },
+        ])
+        setTimeout(() => setPopups((list) => list.filter((p) => p.id !== id)), 6000)
+        notifyDesktop(msg)
+      }
     }
     const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
     const onCleared = () => {
       setMessages([])
       setUnread(0)
+      setPopups([])
     }
     const onReaction = (r) => {
       const item = { ...r, left: 10 + Math.random() * 80 }
@@ -93,7 +107,6 @@ export function useRoomSync({ code, userId }) {
       setKicked(true)
       socket.disconnect() // a manual disconnect does not auto-reconnect
     }
-
     const onClosed = () => {
       setClosed(true)
       socket.disconnect()
@@ -133,7 +146,10 @@ export function useRoomSync({ code, userId }) {
   }, [code, userId])
 
   const getOffset = useCallback(() => offsetRef.current, [])
-  const clearUnread = useCallback(() => setUnread(0), [])
+  const clearUnread = useCallback(() => {
+    setUnread(0)
+    setPopups([])
+  }, [])
 
   // Send with an acknowledgement; rejoin and retry once if the server lost us
   const send = useCallback(async (event, payload) => {
@@ -190,6 +206,7 @@ export function useRoomSync({ code, userId }) {
     messages,
     reactions,
     unread,
+    popups,
     clearUnread,
     getOffset,
     actions,

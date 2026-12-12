@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Avatar from './Avatar'
+import { alertsOn, saveAlerts } from '../lib/chatAlerts'
 import { input } from '../lib/ui'
 
 const timeOf = (ms) =>
@@ -27,6 +28,7 @@ const smallBtn = 'rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transitio
 export default function ChatDock({
   roomCode,
   messages = [],
+  popups = [],
   userId,
   isHost,
   unread = 0,
@@ -40,16 +42,35 @@ export default function ChatDock({
   const [sendError, setSendError] = useState('')
   const [menu, setMenu] = useState(null) // null | 'options' | 'confirm'
   const [clearedAt, setClearedAt] = useState(() => readCleared(roomCode))
+  const [alerts, setAlerts] = useState(alertsOn)
+  const [dismissed, setDismissed] = useState(() => new Set())
+  const [perm, setPerm] = useState(() =>
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  )
   const listRef = useRef(null)
 
   // Messages the person has cleared on this device stay hidden; new ones still show
   const visible = messages.filter((m) => m.createdAt > clearedAt)
+  const shownPopups = popups.filter((p) => !dismissed.has(p.id))
 
   // Keep the newest message in view
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [visible.length, open])
+
+  // While the chat is open, nothing counts as unread
+  useEffect(() => {
+    if (open && unread > 0) onSeen?.()
+  }, [open, unread, onSeen])
+
+  // Show the unread count in the browser tab title
+  useEffect(() => {
+    document.title = unread > 0 ? `(${unread}) VibeSync` : 'VibeSync'
+    return () => {
+      document.title = 'VibeSync'
+    }
+  }, [unread])
 
   // Escape closes the chat
   useEffect(() => {
@@ -69,6 +90,16 @@ export default function ChatDock({
     setOpen((o) => !o)
     setMenu(null)
     onSeen?.()
+  }
+
+  const toggleAlerts = () => {
+    const next = !alerts
+    setAlerts(next)
+    saveAlerts(next)
+  }
+
+  const askPermission = () => {
+    Promise.resolve(Notification.requestPermission()).then(setPerm)
   }
 
   const clearForMe = () => {
@@ -113,6 +144,29 @@ export default function ChatDock({
             <h2 className="font-display text-xl font-bold">Chat</h2>
             <div className="flex items-center gap-1">
               <button
+                onClick={toggleAlerts}
+                aria-pressed={alerts}
+                aria-label={alerts ? 'Mute chat alerts' : 'Turn chat alerts on'}
+                title={alerts ? 'Chat alerts are on. Click to mute.' : 'Chat alerts are muted'}
+                className={`grid h-8 w-8 place-items-center rounded-lg transition hover:bg-raised ${
+                  alerts ? 'text-pulse' : 'text-fog hover:text-snow'
+                }`}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0" />
+                  {!alerts && <path d="M2 2l20 20" />}
+                </svg>
+              </button>
+              <button
                 onClick={() => setMenu((m) => (m ? null : 'options'))}
                 disabled={visible.length === 0}
                 aria-expanded={Boolean(menu)}
@@ -129,6 +183,17 @@ export default function ChatDock({
               </button>
             </div>
           </div>
+
+          {alerts && perm === 'default' && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-line bg-raised/50 px-5 py-2 text-sm">
+              <span className="flex-1 basis-44 text-fog">
+                Get an alert when this tab is in the background?
+              </span>
+              <button onClick={askPermission} className={smallBtn}>
+                Enable
+              </button>
+            </div>
+          )}
 
           {menu && (
             <div className="space-y-2 border-b border-line bg-raised/50 px-5 py-3 text-sm">
@@ -161,7 +226,10 @@ export default function ChatDock({
                         Clear for everyone
                       </button>
                     )}
-                    <button onClick={() => setMenu(null)} className="px-2 py-1.5 text-fog hover:text-snow">
+                    <button
+                      onClick={() => setMenu(null)}
+                      className="px-2 py-1.5 text-fog hover:text-snow"
+                    >
                       Cancel
                     </button>
                   </div>
@@ -241,6 +309,41 @@ export default function ChatDock({
             </button>
           </form>
         </section>
+      )}
+
+      {/* New-message popups, shown only while the chat is closed */}
+      {!open && alerts && shownPopups.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 right-4 z-40 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2"
+        >
+          {shownPopups.map((p) => (
+            <div
+              key={p.id}
+              className="chat-toast flex items-start gap-2 rounded-2xl border border-line bg-panel p-3 shadow-xl"
+            >
+              <button
+                onClick={toggle}
+                aria-label={`New message from ${p.name}. Open chat.`}
+                className="flex min-w-0 flex-1 items-start gap-3 text-left"
+              >
+                <Avatar name={p.name} size={32} />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold">{p.name}</span>
+                  <span className="line-clamp-2 break-words text-sm text-fog">{p.text}</span>
+                </span>
+              </button>
+              <button
+                onClick={() => setDismissed((s) => new Set(s).add(p.id))}
+                aria-label="Dismiss"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
+              >
+                ✕
+              </button>
+            </div>
+          ))}
+        </div>
       )}
 
       <button
