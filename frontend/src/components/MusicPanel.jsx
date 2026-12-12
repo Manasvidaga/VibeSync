@@ -5,8 +5,8 @@ import { input } from '../lib/ui'
 import SongRow from './SongRow'
 
 const SOURCES = [
-  ['youtube', 'YouTube', 'Most songs live here. The video tile stays visible while it plays.'],
-  ['jamendo', 'Jamendo', 'Free music from independent artists. Plays as audio only.'],
+  ['youtube', 'Music', 'Most songs live here. The video tile stays visible while it plays.'],
+  ['jamendo', 'Jamendo music', 'Free music from independent artists. Plays as audio only.'],
 ]
 
 export default function MusicPanel({
