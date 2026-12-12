@@ -277,18 +277,6 @@ export default function RecommendationPanel({
             ))}
           </ul>
 
-          <p className="mt-4 text-xs text-fog">
-            Suggestions use catalog data from{' '}
-            <a
-              href="https://www.deezer.com"
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2 hover:text-snow"
-            >
-              Deezer
-            </a>
-            , matched to songs on YouTube.
-          </p>
         </>
       )}
     </section>
