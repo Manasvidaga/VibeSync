@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs'
 import User from '../models/User.js'
 import { signToken, requireAuth } from '../lib/auth.js'
 import { rateLimit } from '../lib/rateLimit.js'
+import { announceNewUser } from '../lib/stats.js'
 
 const router = express.Router()
 
@@ -38,6 +39,7 @@ router.post('/register', registerLimiter, async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 12)
     const user = await User.create({ name, email, passwordHash })
     res.status(201).json({ token: signToken(user), user: publicUser(user) })
+    announceNewUser()
   } catch (err) {
     if (err.code === 11000) {
       return res.status(409).json({ error: 'An account with this email already exists' })

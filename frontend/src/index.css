@@ -90,3 +90,24 @@ body {
     animation: none;
   }
 }
+
+/* The sign-up count pops when it changes */
+@keyframes count-pop {
+  0% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.count-pop {
+  display: inline-block;
+  animation: count-pop 0.4s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .count-pop {
+    animation: none;
+  }
+}

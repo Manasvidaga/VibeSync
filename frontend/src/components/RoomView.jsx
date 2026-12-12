@@ -56,7 +56,23 @@ export default function RoomView({ roomCode }) {
   const hostOnly = playback?.controlMode === 'host'
   const canControl = isHost || !hostOnly || Boolean(me?.granted)
   const current = playback?.song
-  const recs = useRecommendations(playback?.playId)
+    const [recsOpen, setRecsOpen] = useState(() => {
+    try {
+      return localStorage.getItem('vibesync:recsOpen') === '1'
+    } catch {
+      return false
+    }
+  })
+  const toggleRecs = () => {
+    const next = !recsOpen
+    setRecsOpen(next)
+    try {
+      localStorage.setItem('vibesync:recsOpen', next ? '1' : '0')
+    } catch {
+      // storage unavailable, the choice just won't be remembered
+    }
+  }
+  const recs = useRecommendations(playback?.playId, recsOpen)
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -184,6 +200,8 @@ export default function RoomView({ roomCode }) {
             onMove={actions.moveInQueue}
           />
           <RecommendationPanel
+            open={recsOpen}
+            onToggle={toggleRecs}
             status={recs.status}
             enabled={recs.enabled}
             items={recs.items}

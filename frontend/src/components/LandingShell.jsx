@@ -1,6 +1,7 @@
 import HeroMock from './HeroMock'
 import Logo from './Logo'
 import ThemeToggle from './ThemeToggle'
+import UserCount from './UserCount'
 
 export default function LandingShell({ topRight, children }) {
   return (
@@ -24,6 +25,7 @@ export default function LandingShell({ topRight, children }) {
             Start a room, send the code, and listen together while you chat. Like sharing one pair
             of headphones from two different cities.
           </p>
+          <UserCount />
 
           <div className="mt-8 max-w-md rounded-[1.75rem] border border-line bg-panel p-6 shadow-xl shadow-pulse/10">
             {children}

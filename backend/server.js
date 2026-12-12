@@ -8,7 +8,9 @@ import authRouter from './routes/auth.js'
 import musicRouter from './routes/music.js'
 import roomsRouter from './routes/rooms.js'
 import meRouter from './routes/me.js'
+import statsRouter from './routes/stats.js'
 import { requireAuth } from './lib/auth.js'
+import { setStatsEmitter, userCount } from './lib/stats.js'
 import { registerRoomSockets } from './sockets/room.js'
 
 dotenv.config()
@@ -32,7 +34,7 @@ mongoose
   .catch((err) => console.error('MongoDB connection error:', err.message))
 
 const app = express()
-app.set('trust proxy', 1) // behind Render's proxy, so rate limits see real client addresses
+app.set('trust proxy', 1) // behind the host's proxy, so rate limits see real client addresses
 app.use(cors({ origin: allowedOrigins }))
 app.use(express.json())
 
@@ -40,12 +42,25 @@ app.use('/api/auth', authRouter)
 app.use('/api/music', requireAuth, musicRouter)
 app.use('/api/rooms', roomsRouter)
 app.use('/api/me', meRouter)
+app.use('/api/stats', statsRouter)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 app.get('/', (req, res) => res.send('VibeSync API is running'))
 
 const server = http.createServer(app)
 const io = new Server(server, { cors: { origin: allowedOrigins } })
 registerRoomSockets(io)
+
+// Public channel: landing pages listen here for the live sign-up count (capped at 500 listeners)
+const statsNs = io.of('/stats')
+statsNs.use((socket, next) => (statsNs.sockets.size >= 500 ? next(new Error('busy')) : next()))
+statsNs.on('connection', async (socket) => {
+  try {
+    socket.emit('users', { count: await userCount() })
+  } catch {
+    // the page falls back to the normal request
+  }
+})
+setStatsEmitter((count) => statsNs.emit('users', { count }))
 
 const PORT = process.env.PORT || 5000
 server.listen(PORT, () => console.log(`Server running on port ${PORT}`))
