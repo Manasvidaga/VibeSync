@@ -80,6 +80,10 @@ export function useRoomSync({ code, userId }) {
       if (msg.userId !== userId) setUnread((n) => n + 1)
     }
     const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
+    const onCleared = () => {
+      setMessages([])
+      setUnread(0)
+    }
     const onReaction = (r) => {
       const item = { ...r, left: 10 + Math.random() * 80 }
       setReactions((list) => [...list.slice(-30), item])
@@ -103,6 +107,7 @@ export function useRoomSync({ code, userId }) {
     socket.on('room:notice', onNotice)
     socket.on('chat:message', onMessage)
     socket.on('chat:deleted', onDeleted)
+    socket.on('chat:cleared', onCleared)
     socket.on('reaction', onReaction)
     socket.on('room:kicked', onKicked)
     socket.on('room:closed', onClosed)
@@ -119,6 +124,7 @@ export function useRoomSync({ code, userId }) {
       socket.off('room:notice', onNotice)
       socket.off('chat:message', onMessage)
       socket.off('chat:deleted', onDeleted)
+      socket.off('chat:cleared', onCleared)
       socket.off('reaction', onReaction)
       socket.off('room:kicked', onKicked)
       socket.off('room:closed', onClosed)
@@ -162,6 +168,7 @@ export function useRoomSync({ code, userId }) {
     sendMessage: (text) => send('chat:send', { text }),
     sendReaction: (emoji) => send('reaction:send', { emoji }),
     deleteMessage: (id) => socket.emit('chat:delete', { id }),
+    clearChat: () => socket.emit('chat:clear', {}),
     kick: (targetUserId) => socket.emit('participant:kick', { userId: targetUserId }),
     setControlMode: (mode) => socket.emit('room:setControlMode', { mode }),
     requestControl: () => socket.emit('control:request'),

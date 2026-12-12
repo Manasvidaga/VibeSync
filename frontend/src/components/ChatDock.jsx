@@ -12,24 +12,52 @@ const describeError = (code) =>
     timeout: 'No response from the server. Check your connection.',
   })[code] || "That message didn't send."
 
-export default function ChatDock({ messages, userId, isHost, unread, onSeen, onSend, onDelete }) {
+const storageKey = (code) => `vibesync:chatClearedAt:${code}`
+
+const readCleared = (code) => {
+  try {
+    return Number(localStorage.getItem(storageKey(code))) || 0
+  } catch {
+    return 0
+  }
+}
+
+const smallBtn = 'rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line'
+
+export default function ChatDock({
+  roomCode,
+  messages = [],
+  userId,
+  isHost,
+  unread = 0,
+  onSeen,
+  onSend,
+  onDelete,
+  onClear,
+}) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sendError, setSendError] = useState('')
+  const [menu, setMenu] = useState(null) // null | 'options' | 'confirm'
+  const [clearedAt, setClearedAt] = useState(() => readCleared(roomCode))
   const listRef = useRef(null)
+
+  // Messages the person has cleared on this device stay hidden; new ones still show
+  const visible = messages.filter((m) => m.createdAt > clearedAt)
 
   // Keep the newest message in view
   useEffect(() => {
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [messages.length, open])
+  }, [visible.length, open])
 
   // Escape closes the chat
   useEffect(() => {
     if (!open) return
     const onKey = (e) => {
       if (e.key === 'Escape') {
-        onSeen()
+        onSeen?.()
+        setMenu(null)
         setOpen(false)
       }
     }
@@ -38,19 +66,40 @@ export default function ChatDock({ messages, userId, isHost, unread, onSeen, onS
   }, [open, onSeen])
 
   const toggle = () => {
-    onSeen()
     setOpen((o) => !o)
+    setMenu(null)
+    onSeen?.()
+  }
+
+  const clearForMe = () => {
+    const last = messages[messages.length - 1]?.createdAt
+    if (last) {
+      setClearedAt(last)
+      try {
+        localStorage.setItem(storageKey(roomCode), String(last))
+      } catch {
+        // storage unavailable, it just won't be remembered after a refresh
+      }
+    }
+    setMenu(null)
+  }
+
+  const clearForEveryone = () => {
+    onClear?.()
+    setMenu(null)
   }
 
   const submit = async (e) => {
     e.preventDefault()
     const value = text.trim()
-    if (!value) return
+    if (!value || !onSend) return
     const res = await onSend(value)
     if (res?.error) return setSendError(describeError(res.error))
     setSendError('')
     setText('')
   }
+
+  const hiddenCount = messages.length - visible.length
 
   return (
     <>
@@ -62,14 +111,68 @@ export default function ChatDock({ messages, userId, isHost, unread, onSeen, onS
         >
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="font-display text-xl font-bold">Chat</h2>
-            <button
-              onClick={toggle}
-              aria-label="Close chat"
-              className="grid h-8 w-8 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
-            >
-              ✕
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setMenu((m) => (m ? null : 'options'))}
+                disabled={visible.length === 0}
+                aria-expanded={Boolean(menu)}
+                className="rounded-lg px-2.5 py-1 text-sm text-fog transition hover:bg-raised hover:text-snow disabled:opacity-40"
+              >
+                Clear
+              </button>
+              <button
+                onClick={toggle}
+                aria-label="Close chat"
+                className="grid h-8 w-8 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
+              >
+                ✕
+              </button>
+            </div>
           </div>
+
+          {menu && (
+            <div className="space-y-2 border-b border-line bg-raised/50 px-5 py-3 text-sm">
+              {menu === 'confirm' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="flex-1 basis-40">
+                    Delete every message for everyone? This can't be undone.
+                  </span>
+                  <button
+                    onClick={clearForEveryone}
+                    className="rounded-lg bg-red-500 px-3 py-1.5 font-semibold text-white transition hover:brightness-110"
+                  >
+                    Delete all
+                  </button>
+                  <button onClick={() => setMenu('options')} className={smallBtn}>
+                    Back
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button onClick={clearForMe} className={smallBtn}>
+                      Clear for me
+                    </button>
+                    {isHost && (
+                      <button
+                        onClick={() => setMenu('confirm')}
+                        className={`${smallBtn} hover:text-red-300`}
+                      >
+                        Clear for everyone
+                      </button>
+                    )}
+                    <button onClick={() => setMenu(null)} className="px-2 py-1.5 text-fog hover:text-snow">
+                      Cancel
+                    </button>
+                  </div>
+                  <p className="text-xs text-fog">
+                    "Clear for me" only hides these messages on this device.
+                    {isHost ? ' "Clear for everyone" deletes them for the whole room.' : ''}
+                  </p>
+                </>
+              )}
+            </div>
+          )}
 
           <div
             ref={listRef}
@@ -77,10 +180,14 @@ export default function ChatDock({ messages, userId, isHost, unread, onSeen, onS
             aria-live="polite"
             className="flex-1 space-y-4 overflow-y-auto px-5 py-4"
           >
-            {messages.length === 0 && (
-              <p className="text-sm text-fog">No messages yet. Say hi to the room.</p>
+            {visible.length === 0 && (
+              <p className="text-sm text-fog">
+                {hiddenCount > 0
+                  ? 'You cleared the earlier messages. New ones will show up here.'
+                  : 'No messages yet. Say hi to the room.'}
+              </p>
             )}
-            {messages.map((m) => {
+            {visible.map((m) => {
               const mine = m.userId === userId
               return (
                 <div key={m.id} className={`flex gap-2.5 ${mine ? 'flex-row-reverse' : ''}`}>
@@ -92,7 +199,7 @@ export default function ChatDock({ messages, userId, isHost, unread, onSeen, onS
                   >
                     <span className="mb-1 flex items-center gap-2 text-xs text-fog">
                       {mine ? 'You' : m.name}, {timeOf(m.createdAt)}
-                      {isHost && (
+                      {isHost && onDelete && (
                         <button
                           onClick={() => onDelete(m.id)}
                           aria-label="Delete message"

@@ -283,6 +283,8 @@ export default function RoomView({ roomCode }) {
       <ReactionLayer reactions={reactions} />
 
       <ChatDock
+        roomCode={roomCode}
+        onClear={actions.clearChat}
         messages={messages}
         userId={userId}
         isHost={isHost}

@@ -720,6 +720,19 @@ export function registerRoomSockets(io) {
       io.to(code).emit('chat:deleted', { id })
     })
 
+        socket.on('chat:clear', async () => {
+      const { code, who } = context()
+      if (!who?.isHost) return
+      try {
+        await Message.deleteMany({ roomCode: code })
+      } catch (err) {
+        console.error('Clearing chat failed:', err.message)
+        return
+      }
+      io.to(code).emit('chat:cleared')
+      io.to(code).emit('room:notice', `${who.name} cleared the chat`)
+    })
+
     // ---------- reactions ----------
     socket.on('reaction:send', (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {}
