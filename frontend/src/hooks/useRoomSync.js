@@ -32,11 +32,13 @@ export function useRoomSync({ code, userId }) {
   const [reactions, setReactions] = useState([])
   const [unread, setUnread] = useState(0)
   const [popups, setPopups] = useState([])
+  const [typing, setTyping] = useState({}) // userId -> name
   const offsetRef = useRef(0)
   const joinRef = useRef(null)
 
   useEffect(() => {
     let cancelled = false
+    const typingTimers = new Map()
 
     const join = () =>
       new Promise((resolve) => {
@@ -55,6 +57,17 @@ export function useRoomSync({ code, userId }) {
         })
       })
     joinRef.current = join
+
+    const stopTyping = (uid) => {
+      clearTimeout(typingTimers.get(uid))
+      typingTimers.delete(uid)
+      setTyping((t) => {
+        if (!(uid in t)) return t
+        const next = { ...t }
+        delete next[uid]
+        return next
+      })
+    }
 
     // Runs on first connect AND on every automatic reconnect
     const onConnect = async () => {
@@ -79,6 +92,7 @@ export function useRoomSync({ code, userId }) {
     }
     const onMessage = (msg) => {
       setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
+      stopTyping(msg.userId)
       if (msg.userId === userId) return
 
       setUnread((n) => n + 1)
@@ -93,10 +107,21 @@ export function useRoomSync({ code, userId }) {
       }
     }
     const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
+    const onMsgReactions = ({ id, reactions: r }) =>
+      setMessages((list) => list.map((m) => (m.id === id ? { ...m, reactions: r } : m)))
     const onCleared = () => {
       setMessages([])
       setUnread(0)
       setPopups([])
+    }
+    const onTyping = ({ userId: uid, name }) => {
+      if (!uid || uid === userId) return
+      setTyping((t) => ({ ...t, [uid]: name }))
+      clearTimeout(typingTimers.get(uid))
+      typingTimers.set(
+        uid,
+        setTimeout(() => stopTyping(uid), 3500)
+      )
     }
     const onReaction = (r) => {
       const item = { ...r, left: 10 + Math.random() * 80 }
@@ -120,7 +145,9 @@ export function useRoomSync({ code, userId }) {
     socket.on('room:notice', onNotice)
     socket.on('chat:message', onMessage)
     socket.on('chat:deleted', onDeleted)
+    socket.on('chat:reactions', onMsgReactions)
     socket.on('chat:cleared', onCleared)
+    socket.on('chat:typing', onTyping)
     socket.on('reaction', onReaction)
     socket.on('room:kicked', onKicked)
     socket.on('room:closed', onClosed)
@@ -129,6 +156,7 @@ export function useRoomSync({ code, userId }) {
     return () => {
       cancelled = true
       joinRef.current = null
+      typingTimers.forEach((t) => clearTimeout(t))
       socket.off('connect', onConnect)
       socket.off('disconnect', onDisconnect)
       socket.off('connect_error', onConnectError)
@@ -137,7 +165,9 @@ export function useRoomSync({ code, userId }) {
       socket.off('room:notice', onNotice)
       socket.off('chat:message', onMessage)
       socket.off('chat:deleted', onDeleted)
+      socket.off('chat:reactions', onMsgReactions)
       socket.off('chat:cleared', onCleared)
+      socket.off('chat:typing', onTyping)
       socket.off('reaction', onReaction)
       socket.off('room:kicked', onKicked)
       socket.off('room:closed', onClosed)
@@ -181,7 +211,10 @@ export function useRoomSync({ code, userId }) {
     setRepeat: (mode) => socket.emit('playback:repeat', { mode }),
     setAutoplay: (on) => socket.emit('playback:autoplay', { on }),
     ended: (playId) => socket.emit('playback:ended', { playId }),
-    sendMessage: (text) => send('chat:send', { text }),
+    sendMessage: (payload) =>
+      send('chat:send', typeof payload === 'string' ? { text: payload } : payload),
+    reactToMessage: (id, emoji) => send('chat:react', { id, emoji }),
+    typing: () => socket.emit('chat:typing', {}),
     sendReaction: (emoji) => send('reaction:send', { emoji }),
     deleteMessage: (id) => socket.emit('chat:delete', { id }),
     clearChat: () => socket.emit('chat:clear', {}),
@@ -207,6 +240,7 @@ export function useRoomSync({ code, userId }) {
     reactions,
     unread,
     popups,
+    typingNames: Object.values(typing),
     clearUnread,
     getOffset,
     actions,

@@ -21,6 +21,9 @@ const EMPTY_ROOM_GRACE_MS = 60_000
 const MAX_QUEUE = 50
 const MAX_HISTORY = 20
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
+// Emojis people can attach to a single chat message
+const MSG_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
+const MAX_MSG_REACTIONS = 300
 
 function newState(room) {
   return {
@@ -140,14 +143,27 @@ function previous(s) {
 
 
 // ---------- chat helpers ----------
+// Turns the stored [{ emoji, userId }] list into [{ emoji, users: [userId] }]
+function groupReactions(list = []) {
+  const byEmoji = new Map()
+  for (const r of list) {
+    if (!byEmoji.has(r.emoji)) byEmoji.set(r.emoji, [])
+    byEmoji.get(r.emoji).push(r.userId)
+  }
+  return [...byEmoji].map(([emoji, users]) => ({ emoji, users }))
+}
+
 const toClientMessage = (m) => ({
   id: String(m._id),
   userId: m.userId,
   name: m.name,
-  text: m.text,
+  text: m.text || '',
+  replyTo: m.replyTo?.messageId
+    ? { id: m.replyTo.messageId, name: m.replyTo.name, text: m.replyTo.text }
+    : undefined,
+  reactions: groupReactions(m.reactions),
   createdAt: new Date(m.createdAt).getTime(),
 })
-
 function rateLimited(socket, key, max, windowMs) {
   const now = Date.now()
   const times = (socket.data[key] || []).filter((t) => now - t < windowMs)
@@ -660,22 +676,31 @@ export function registerRoomSockets(io) {
     // ---------- chat ----------
     socket.on('chat:send', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {}
-      const { text } = payload || {}
+      const { text, replyToId } = payload || {}
       const { code, who } = context()
 
       if (!who) {
         console.log('chat:send rejected, socket not in a room:', socket.id)
         return reply({ error: 'not_in_room' })
       }
-
-      if (typeof text !== 'string' || !text.trim()) {
-        return reply({ error: 'empty' })
-      }
+      if (typeof text !== 'string' || !text.trim()) return reply({ error: 'empty' })
 
       const clean = text.trim().slice(0, 500)
+      if (rateLimited(socket, 'chatTimes', 5, 5000)) return reply({ error: 'slow_down' })
 
-      if (rateLimited(socket, 'chatTimes', 5, 5000)) {
-        return reply({ error: 'slow_down' })
+      // Quote an earlier message from this room, copied from the database and never from the client
+      let replyTo
+      if (typeof replyToId === 'string' && mongoose.isValidObjectId(replyToId)) {
+        const original = await Message.findOne({ _id: replyToId, roomCode: code })
+          .lean()
+          .catch(() => null)
+        if (original) {
+          replyTo = {
+            messageId: String(original._id),
+            name: original.name,
+            text: String(original.text).slice(0, 120),
+          }
+        }
       }
 
       let msg = {
@@ -683,40 +708,39 @@ export function registerRoomSockets(io) {
         userId: who.userId,
         name: who.name,
         text: clean,
+        replyTo: replyTo && { id: replyTo.messageId, name: replyTo.name, text: replyTo.text },
+        reactions: [],
         createdAt: Date.now(),
       }
-
       try {
-        const doc = await Message.create({
-          roomCode: code,
-          userId: who.userId,
-          name: who.name,
-          text: clean,
-        })
-
-        msg = toClientMessage(doc)
+        msg = toClientMessage(
+          await Message.create({
+            roomCode: code,
+            userId: who.userId,
+            name: who.name,
+            text: clean,
+            ...(replyTo && { replyTo }),
+          })
+        )
       } catch (err) {
-        console.error('Saving message failed:', err.message)
+        console.error('Saving message failed:', err.message) // still deliver it live
       }
-
       io.to(code).emit('chat:message', msg)
       reply({ ok: true })
     })
 
-    socket.on('chat:delete', async ({ id } = {}) => {
+       socket.on('chat:delete', async ({ id } = {}) => {
       const { code, who } = context()
-
-      if (!who?.isHost || typeof id !== 'string') return
-
+      if (!who || typeof id !== 'string' || !mongoose.isValidObjectId(id)) return
       try {
-        if (mongoose.isValidObjectId(id)) {
-          await Message.deleteOne({ _id: id, roomCode: code })
-        }
+        const msg = await Message.findOne({ _id: id, roomCode: code }).select('userId').lean()
+        // the host can delete anything; everyone else only their own messages
+        if (!msg || (!who.isHost && msg.userId !== who.userId)) return
+        await Message.deleteOne({ _id: id })
       } catch (err) {
         console.error('Deleting message failed:', err.message)
         return
       }
-
       io.to(code).emit('chat:deleted', { id })
     })
 
@@ -731,6 +755,44 @@ export function registerRoomSockets(io) {
       }
       io.to(code).emit('chat:cleared')
       io.to(code).emit('room:notice', `${who.name} cleared the chat`)
+    })
+
+        // React to one chat message; reacting again with the same emoji removes it
+    socket.on('chat:react', async (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {}
+      const { id, emoji } = payload || {}
+      const { code, who } = context()
+      if (!who) return reply({ error: 'not_in_room' })
+      if (typeof id !== 'string' || !mongoose.isValidObjectId(id) || !MSG_REACTIONS.includes(emoji)) {
+        return reply({ error: 'invalid' })
+      }
+      if (rateLimited(socket, 'msgReactTimes', 15, 10000)) return reply({ error: 'slow_down' })
+
+      try {
+        const base = { _id: id, roomCode: code }
+        const mine = { emoji, userId: who.userId }
+        const has = await Message.exists({ ...base, reactions: { $elemMatch: mine } })
+        const doc = has
+          ? await Message.findOneAndUpdate(base, { $pull: { reactions: mine } }, { returnDocument: 'after' }).lean()
+          : await Message.findOneAndUpdate(
+              { ...base, [`reactions.${MAX_MSG_REACTIONS - 1}`]: { $exists: false } },
+              { $push: { reactions: mine } },
+              { returnDocument: 'after' }
+            ).lean()
+        if (!doc) return reply({ error: 'not_found' })
+        io.to(code).emit('chat:reactions', { id, reactions: groupReactions(doc.reactions) })
+        reply({ ok: true })
+      } catch (err) {
+        console.error('Reacting to a message failed:', err.message)
+        reply({ error: 'failed' })
+      }
+    })
+
+    // "Asha is typing…": passed on to everyone else in the room, never stored
+    socket.on('chat:typing', () => {
+      const { code, who } = context()
+      if (!who || rateLimited(socket, 'typingTimes', 10, 5000)) return
+      socket.to(code).emit('chat:typing', { userId: who.userId, name: who.name })
     })
 
     // ---------- reactions ----------
