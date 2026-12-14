@@ -10,20 +10,23 @@ import PlaylistPanel from './PlaylistPanel'
 import QueuePanel from './QueuePanel'
 import ReactionBar from './ReactionBar'
 import ReactionLayer from './ReactionLayer'
+import RecommendationPanel from './RecommendationPanel'
+import SharedWithMe from './SharedWithMe'
 import SyncedPlayer from './SyncedPlayer'
 import ThemeToggle from './ThemeToggle'
 import { useAuth } from '../hooks/useAuth'
 import { useFavorites } from '../hooks/useFavorites'
 import { usePlaylists } from '../hooks/usePlaylists'
+import { useRecommendations } from '../hooks/useRecommendations'
 import { useRoomSync } from '../hooks/useRoomSync'
+import { useSharedPlaylists } from '../hooks/useSharedPlaylists'
 import { songKey } from '../lib/songs'
 import { btnPrimary } from '../lib/ui'
-import RecommendationPanel from './RecommendationPanel'
-import { useRecommendations } from '../hooks/useRecommendations'
 
 const TABS = [
   ['search', 'Search'],
   ['playlists', 'Playlists'],
+  ['shared', 'Shared with me'],
   ['mine', 'My music'],
 ]
 
@@ -34,6 +37,8 @@ export default function RoomView({ roomCode }) {
   const [tab, setTab] = useState('search')
   const { favorites, keys: favoriteKeys, toggle: toggleFavorite } = useFavorites()
   const playlistManager = usePlaylists()
+  const shared = useSharedPlaylists()
+  const refreshShared = shared.refresh
   const {
     connected,
     error,
@@ -45,10 +50,10 @@ export default function RoomView({ roomCode }) {
     playback,
     notices,
     messages,
-    popups,
-    typingNames,
     reactions,
     unread,
+    popups,
+    typingNames,
     clearUnread,
     getOffset,
     actions,
@@ -58,7 +63,8 @@ export default function RoomView({ roomCode }) {
   const hostOnly = playback?.controlMode === 'host'
   const canControl = isHost || !hostOnly || Boolean(me?.granted)
   const current = playback?.song
-    const [recsOpen, setRecsOpen] = useState(() => {
+
+  const [recsOpen, setRecsOpen] = useState(() => {
     try {
       return localStorage.getItem('vibesync:recsOpen') === '1'
     } catch {
@@ -76,6 +82,7 @@ export default function RoomView({ roomCode }) {
   }
   const recs = useRecommendations(playback?.playId, recsOpen)
 
+
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
     setCopied(true)
@@ -84,7 +91,7 @@ export default function RoomView({ roomCode }) {
 
   if (kicked || closed || sessionExpired) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 text-center">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-5 px-6 text-center">
         <Logo />
         <h1 className="font-display text-3xl font-extrabold">
           {kicked
@@ -107,14 +114,19 @@ export default function RoomView({ roomCode }) {
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-40 border-b border-line bg-night/85 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <Link to="/" aria-label="VibeSync home">
-            <Logo />
+    <div className="min-h-dvh">
+      <header className="sticky top-0 z-40 border-b border-line bg-night/85 pt-[env(safe-area-inset-top)] backdrop-blur">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+          <Link to="/" aria-label="VibeSync home" className="shrink-0">
+            <span className="sm:hidden">
+              <Logo text={false} />
+            </span>
+            <span className="hidden sm:inline-flex">
+              <Logo />
+            </span>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <span
               className={`hidden items-center gap-2 text-sm md:flex ${
                 connected ? 'text-fog' : 'text-amber-300'
@@ -125,7 +137,7 @@ export default function RoomView({ roomCode }) {
             </span>
             <button
               onClick={copyLink}
-              className="flex items-center gap-2 rounded-xl bg-raised px-3 py-2 text-sm font-medium transition hover:bg-line"
+              className="flex min-w-0 items-center gap-2 rounded-xl bg-raised px-3 py-2 text-sm font-medium transition hover:bg-line"
             >
               <span className="font-display font-bold tracking-widest">{roomCode}</span>
               <span className="text-fog sm:hidden">{copied ? 'Copied' : 'Copy'}</span>
@@ -134,13 +146,20 @@ export default function RoomView({ roomCode }) {
               </span>
             </button>
             <ThemeToggle />
-            <Avatar name={user.name} size={32} />
+            <span className="hidden min-[400px]:inline-flex">
+              <Avatar name={user.name} size={32} />
+            </span>
           </div>
         </div>
+        {!connected && (
+          <p className="bg-amber-300/10 px-3 py-1 text-center text-xs text-amber-300 md:hidden">
+            Reconnecting…
+          </p>
+        )}
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
-        <div className="min-w-0 space-y-6 lg:col-start-1">
+      <main className="mx-auto grid max-w-7xl gap-5 px-3 pb-28 pt-4 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
+        <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-start-1">
           {error && (
             <p role="alert" className="rounded-xl bg-red-500/15 px-4 py-3 text-red-300">
               {error}
@@ -201,6 +220,7 @@ export default function RoomView({ roomCode }) {
             onRemove={actions.removeFromQueue}
             onMove={actions.moveInQueue}
           />
+
           <RecommendationPanel
             open={recsOpen}
             onToggle={toggleRecs}
@@ -214,7 +234,7 @@ export default function RoomView({ roomCode }) {
           />
         </div>
 
-        <aside className="space-y-6 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
+        <aside className="grid items-start gap-5 sm:gap-6 md:grid-cols-2 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:grid-cols-1 lg:overflow-y-auto">
           <PeoplePanel
             participants={participants}
             userId={userId}
@@ -227,14 +247,21 @@ export default function RoomView({ roomCode }) {
         </aside>
 
         <div className="min-w-0 lg:col-start-1">
-          <div role="tablist" aria-label="Music" className="mb-5 flex gap-6 border-b border-line">
+          <div
+            role="tablist"
+            aria-label="Music"
+            className="-mx-3 mb-5 flex gap-5 overflow-x-auto border-b border-line px-3 sm:mx-0 sm:gap-6 sm:px-0"
+          >
             {TABS.map(([id, label]) => (
               <button
                 key={id}
                 role="tab"
                 aria-selected={tab === id}
-                onClick={() => setTab(id)}
-                className={`-mb-px border-b-2 pb-3 font-display text-lg font-bold transition ${
+                onClick={() => {
+                  setTab(id)
+                  if (id === 'shared') refreshShared()
+                }}
+                className={`-mb-px shrink-0 whitespace-nowrap border-b-2 pb-3 font-display text-base font-bold transition sm:text-lg ${
                   tab === id
                     ? 'border-pulse text-snow'
                     : 'border-transparent text-fog hover:text-snow'
@@ -268,6 +295,21 @@ export default function RoomView({ roomCode }) {
               onAddManyToQueue={actions.addManyToQueue}
             />
           </div>
+          <div hidden={tab !== 'shared'}>
+            <SharedWithMe
+              items={shared.items}
+              status={shared.status}
+              onRefresh={refreshShared}
+              onSaved={playlistManager.refresh}
+              canControl={canControl}
+              favoriteKeys={favoriteKeys}
+              onToggleFavorite={toggleFavorite}
+              onPlayNow={actions.playNow}
+              onAddToQueue={actions.addToQueue}
+              onAddManyToQueue={actions.addManyToQueue}
+              playlistTools={playlistManager.tools}
+            />
+          </div>
           <div hidden={tab !== 'mine'}>
             <LibraryPanel
               favorites={favorites}
@@ -286,21 +328,21 @@ export default function RoomView({ roomCode }) {
 
       <ChatDock
         roomCode={roomCode}
-        onClear={actions.clearChat}
         messages={messages}
         popups={popups}
         typingNames={typingNames}
-        onReact={actions.reactToMessage}
-        onTyping={actions.typing}
         userId={userId}
         isHost={isHost}
         unread={unread}
         onSeen={clearUnread}
         onSend={actions.sendMessage}
         onDelete={actions.deleteMessage}
+        onClear={actions.clearChat}
+        onReact={actions.reactToMessage}
+        onTyping={actions.typing}
       />
 
-      <div className="fixed right-4 top-20 z-50 space-y-2">
+      <div className="pointer-events-none fixed right-3 top-16 z-50 flex max-w-[calc(100vw-1.5rem)] flex-col items-end gap-2 sm:right-4 sm:top-20">
         {notices.map((n) => (
           <div
             key={n.id}

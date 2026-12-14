@@ -77,9 +77,9 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
           const mine = p.userId === userId
           const status = statusOf(p, hostOnly)
           return (
-            <li key={p.userId} className="flex items-center gap-3 rounded-xl px-2 py-2">
+              <li key={p.userId} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-2 py-2">
               <Avatar name={p.name} size={36} />
-              <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-28">
                 <p className="truncate font-medium">
                   {p.name}
                   {mine && <span className="text-fog"> (you)</span>}
@@ -90,7 +90,7 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
               {isHost &&
                 !mine &&
                 (removingId === p.userId ? (
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="ml-auto flex shrink-0 items-center gap-1.5">
                     <button
                       onClick={() => {
                         actions.kick(p.userId)

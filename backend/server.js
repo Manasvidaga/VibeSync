@@ -12,6 +12,7 @@ import statsRouter from './routes/stats.js'
 import { requireAuth } from './lib/auth.js'
 import { setStatsEmitter, userCount } from './lib/stats.js'
 import { registerRoomSockets } from './sockets/room.js'
+import sharingRouter from './routes/sharing.js'
 
 dotenv.config()
 
@@ -42,6 +43,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/music', requireAuth, musicRouter)
 app.use('/api/rooms', roomsRouter)
 app.use('/api/me', meRouter)
+app.use('/api/sharing', sharingRouter)
 app.use('/api/stats', statsRouter)
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }))
 app.get('/', (req, res) => res.send('VibeSync API is running'))

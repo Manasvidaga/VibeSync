@@ -214,7 +214,7 @@ export default function ChatDock({
         <section
           id="chat-panel"
           aria-label="Room chat"
-          className="fixed bottom-24 right-4 z-40 flex h-[34rem] max-h-[calc(100vh-8rem)] w-96 max-w-[calc(100vw-2rem)] flex-col rounded-3xl border border-line bg-panel shadow-2xl"
+          className="fixed inset-x-2 bottom-2 top-16 z-40 flex flex-col rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-96"
         >
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="font-display text-xl font-bold">Chat</h2>
@@ -560,7 +560,9 @@ export default function ChatDock({
         aria-label={open ? 'Close chat' : 'Open chat'}
         aria-expanded={open}
         aria-controls="chat-panel"
-        className="fixed bottom-5 right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-pulse text-night shadow-xl shadow-pulse/30 transition hover:brightness-110 active:scale-95"
+        className={`fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-40 grid h-14 w-14 place-items-center rounded-full bg-pulse text-night shadow-xl shadow-pulse/30 transition hover:brightness-110 active:scale-95 ${
+          open ? 'max-sm:hidden' : ''
+        }`}
       >
         <svg
           viewBox="0 0 24 24"

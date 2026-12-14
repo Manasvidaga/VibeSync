@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../lib/api'
 import { songKey } from '../lib/songs'
 import { input } from '../lib/ui'
+import SharePanel from './SharePanel'
 import SongRow from './SongRow'
 
 const softBtn =
@@ -29,6 +30,7 @@ export default function PlaylistPanel({
   const [editingId, setEditingId] = useState(null)
   const [editName, setEditName] = useState('')
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [sharingId, setSharingId] = useState(null)
   const [savingQueue, setSavingQueue] = useState(false)
   const [queueName, setQueueName] = useState('Room playlist')
 
@@ -99,6 +101,7 @@ export default function PlaylistPanel({
     const res = await remove(pl.id)
     if (res.error) return say(res.error, true)
     setConfirmDeleteId(null)
+    setSharingId(null)
     setOpenId(null)
   }
 
@@ -261,6 +264,13 @@ export default function PlaylistPanel({
                             >
                               Queue all
                             </button>
+                            <button
+                              onClick={() => setSharingId((id) => (id === pl.id ? null : pl.id))}
+                              aria-expanded={sharingId === pl.id}
+                              className={softBtn}
+                            >
+                              Share
+                            </button>
                             <button onClick={() => startRename(pl)} className={softBtn}>
                               Rename
                             </button>
@@ -272,6 +282,8 @@ export default function PlaylistPanel({
                             </button>
                           </div>
                         )}
+
+                        {sharingId === pl.id && <SharePanel playlistId={pl.id} name={pl.name} />}
 
                         {open.songs.length === 0 ? (
                           <p className="text-sm text-fog">

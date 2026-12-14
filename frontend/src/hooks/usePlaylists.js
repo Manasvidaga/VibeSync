@@ -107,5 +107,5 @@ export function usePlaylists() {
     [playlists, addSong, create]
   )
 
-  return { playlists, version, create, addSong, removeSong, rename, remove, tools }
+  return { playlists, version, refresh, create, addSong, removeSong, rename, remove, tools }
 }

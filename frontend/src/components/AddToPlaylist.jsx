@@ -63,7 +63,7 @@ export default function AddToPlaylist({ song, tools }) {
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-64 rounded-2xl border border-line bg-panel p-2 shadow-xl">
+          <div className="absolute right-0 z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-panel p-2 shadow-xl">
           {msg ? (
             <p className="p-2 text-sm text-sync">{msg}</p>
           ) : (
@@ -90,7 +90,7 @@ export default function AddToPlaylist({ song, tools }) {
                   placeholder="New playlist name"
                   aria-label="New playlist name"
                   maxLength={60}
-                  className={`${input} min-w-0 py-1.5 text-sm`}
+                  className={`${input} min-w-0 py-1.5 text-base sm:text-sm`}
                 />
                 <button className="rounded-lg bg-pulse px-3 text-sm font-semibold text-night transition hover:brightness-110">
                   Create

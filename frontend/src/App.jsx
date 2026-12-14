@@ -4,6 +4,7 @@ import ProtectedRoute from './components/ProtectedRoute'
 import AuthPage from './pages/AuthPage'
 import Home from './pages/Home'
 import Room from './pages/Room'
+import SharedPlaylistPage from './pages/SharedPlaylistPage'
 
 export default function App() {
   return (
@@ -14,6 +15,10 @@ export default function App() {
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/" element={<ProtectedRoute><Home /></ProtectedRoute>} />
           <Route path="/room/:code" element={<ProtectedRoute><Room /></ProtectedRoute>} />
+          <Route
+            path="/shared/:token"
+            element={<ProtectedRoute><SharedPlaylistPage /></ProtectedRoute>}
+          />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

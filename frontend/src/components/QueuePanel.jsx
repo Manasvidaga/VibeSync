@@ -1,5 +1,5 @@
 const iconBtn =
-  'grid h-8 w-8 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow disabled:opacity-30 disabled:hover:bg-transparent'
+  'grid h-9 w-9 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow disabled:opacity-30 disabled:hover:bg-transparent'
 
 export default function QueuePanel({ queue, onRemove, onMove, canControl = true }) {
   return (
@@ -16,8 +16,10 @@ export default function QueuePanel({ queue, onRemove, onMove, canControl = true 
       ) : (
         <ol className="divide-y divide-line">
           {queue.map((item, i) => (
-            <li key={item.qid} className="flex items-center gap-3 py-2.5">
-              <span className="w-5 text-center text-sm tabular-nums text-fog">{i + 1}</span>
+            <li key={item.qid} className="flex items-center gap-2 py-2.5 sm:gap-3">
+              <span className="hidden w-5 text-center text-sm tabular-nums text-fog sm:block">
+                {i + 1}
+              </span>
               <img
                 src={item.song.artwork}
                 alt=""

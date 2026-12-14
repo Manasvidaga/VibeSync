@@ -37,7 +37,7 @@ export default function SongRow({
         {note && <p className="text-xs text-fog/80">{note}</p>}
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex w-full flex-wrap items-center gap-1.5 pl-[3.75rem] sm:w-auto sm:flex-nowrap sm:pl-0">
         <button
           onClick={() => onToggleFavorite(song)}
           aria-pressed={isFavorite}
@@ -52,13 +52,13 @@ export default function SongRow({
         <button
           onClick={() => onPlayNow(song)}
           disabled={!canControl}
-          className="rounded-lg bg-pulse px-3 py-1.5 text-sm font-semibold text-night transition hover:brightness-110 disabled:opacity-40"
+          className="rounded-lg bg-pulse px-3 py-2 text-sm font-semibold text-night transition hover:brightness-110 disabled:opacity-40"
         >
           Play now
         </button>
         <button
           onClick={add}
-          className="min-w-[4.5rem] rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line"
+          className="min-w-[4.5rem] rounded-lg bg-raised px-3 py-2 text-sm font-medium transition hover:bg-line"
         >
           {added ? 'Queued' : 'Queue'}
         </button>

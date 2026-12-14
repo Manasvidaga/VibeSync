@@ -133,3 +133,19 @@ body {
     animation: none;
   }
 }
+
+/* Responsive basics */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: 5rem;
+}
+
+body {
+  overflow-x: clip;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
