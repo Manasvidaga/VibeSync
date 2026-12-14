@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
 const LENGTH = 221 // 3:41 in seconds
-const W = 540 // the illustration is drawn at this size, then scaled to fit any screen
-const H = 440
+const W = 580 // the illustration is drawn at this size, then scaled to fit any screen
+const H = 500
 
 const fmt = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
@@ -93,7 +93,7 @@ export default function HeroMock() {
     <div
       ref={ref}
       aria-hidden="true"
-      className="w-full min-w-0 max-w-[35rem] flex-1 basis-[28rem] self-start lg:mt-6"
+      className="w-full min-w-0 max-w-[580px] flex-1 basis-[28rem] self-start lg:mt-6"
       style={{ height: H * scale }}
     >
       <div
@@ -147,7 +147,7 @@ export default function HeroMock() {
         </div>
 
         {/* Phone card: Yash's screen */}
-        <div className="absolute right-0 top-28 w-[200px] rotate-[4deg] rounded-[1.9rem] border border-line bg-panel p-4 shadow-2xl shadow-pulse/10">
+        <div className="absolute right-0 top-28 w-[230px] rotate-[4deg] rounded-[1.9rem] border border-line bg-panel p-4 shadow-2xl shadow-pulse/10">
           <p className="text-center text-sm text-fog">Yash, 5:11 PM</p>
           <div className="my-3 flex items-center gap-2.5">
             <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-pulse text-white">
@@ -157,14 +157,14 @@ export default function HeroMock() {
               <Progress pct={pct} reset={reset} />
             </div>
           </div>
-          <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-sm">
-            I've created our listening room
+          <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-[13px] leading-snug">
+            I've created our listening room. Come join me!
           </p>
-          <p className="my-1.5 ml-auto w-fit rounded-2xl bg-pulse px-3 py-1.5 text-sm text-white">
-            Joined! Same second?
+          <p className="my-1.5 ml-auto w-fit rounded-2xl bg-pulse px-3 py-1.5 text-[13px] leading-snug text-white">
+            I'm in! Can't believe we're listening together from two different cities!
           </p>
-          <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-sm">
-            Perfect, same second
+          <p className="my-1.5 w-fit rounded-2xl border border-line bg-night px-3 py-1.5 text-[13px] leading-snug">
+            Wow, same music, same moment, and you right here with me!
           </p>
         </div>
 

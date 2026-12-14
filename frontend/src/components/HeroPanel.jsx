@@ -10,9 +10,9 @@ export default function HeroPanel() {
 
       <div>
         <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl">
-          Same song.
+          Different places.
           <br />
-          Same second.
+          One vibe.
         </h1>
         <p className="mt-6 max-w-md text-lg leading-relaxed text-fog">
           Start a room, send the link, and everyone hears the music at the same moment, wherever
