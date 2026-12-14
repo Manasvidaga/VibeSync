@@ -29,6 +29,7 @@ function newState(room) {
   return {
     code: room.code,
     controlMode: room.controlMode || 'everyone',
+    name: room.name || '',
     song: null,
     addedBy: null,
     playId: 0,
@@ -61,6 +62,7 @@ const publicState = (s) => ({
   serverTime: Date.now(),
   queue: s.queue,
   controlMode: s.controlMode,
+  name: s.name,
   repeat: s.repeat,
   autoplay: s.autoplay,
 })
@@ -555,6 +557,21 @@ export function registerRoomSockets(io) {
     )
 
     // ---------- host controls ----------
+    socket.on(
+      'room:rename',
+      control((s, { name }) => {
+        const clean = String(name ?? '')
+          .replace(/[\u0000-\u001f\u007f]/g, '')
+          .trim()
+          .slice(0, 40)
+        if (clean === s.name) return false
+        s.name = clean
+        Room.updateOne({ code: s.code }, { name: clean }).catch((err) =>
+          console.error('Saving room name failed:', err.message)
+        )
+      }, 'host')
+    )
+
     socket.on(
       'room:setControlMode',
       control((s, { mode }) => {

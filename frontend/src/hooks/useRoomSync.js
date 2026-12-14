@@ -220,6 +220,7 @@ export function useRoomSync({ code, userId }) {
     clearChat: () => socket.emit('chat:clear', {}),
     kick: (targetUserId) => socket.emit('participant:kick', { userId: targetUserId }),
     setControlMode: (mode) => socket.emit('room:setControlMode', { mode }),
+    renameRoom: (name) => socket.emit('room:rename', { name }),
     requestControl: () => socket.emit('control:request'),
     grantControl: (targetUserId) => socket.emit('control:grant', { userId: targetUserId }),
     revokeControl: (targetUserId) => socket.emit('control:revoke', { userId: targetUserId }),

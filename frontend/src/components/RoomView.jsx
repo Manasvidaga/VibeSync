@@ -22,6 +22,7 @@ import { useRoomSync } from '../hooks/useRoomSync'
 import { useSharedPlaylists } from '../hooks/useSharedPlaylists'
 import { songKey } from '../lib/songs'
 import { btnPrimary } from '../lib/ui'
+import RoomTitle from './RoomTitle'
 
 const TABS = [
   ['search', 'Search'],
@@ -160,6 +161,12 @@ export default function RoomView({ roomCode }) {
 
       <main className="mx-auto grid max-w-7xl gap-5 px-3 pb-28 pt-4 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-start-1">
+            <RoomTitle
+            name={playback?.name ?? ''}
+            code={roomCode}
+            isHost={isHost}
+            onRename={actions.renameRoom}
+          />
           {error && (
             <p role="alert" className="rounded-xl bg-red-500/15 px-4 py-3 text-red-300">
               {error}

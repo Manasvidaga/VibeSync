@@ -91,6 +91,7 @@ router.get('/rooms', async (req, res) => {
         .map((v) => ({
           code: v.roomCode,
           hostName: byCode.get(v.roomCode).hostName,
+          name: byCode.get(v.roomCode).name || '',
           isHost: byCode.get(v.roomCode).hostId === userId,
           lastVisitedAt: v.lastVisitedAt,
         }))
