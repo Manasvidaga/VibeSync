@@ -3,6 +3,8 @@ import Logo from './Logo'
 import ThemeToggle from './ThemeToggle'
 import TogetherSection, { WaysChips } from './TogetherSection'
 import UserCount from './UserCount'
+import AnimatedHeading from './AnimatedHeading'
+
 
 export default function LandingShell({ topRight, children }) {
   return (
@@ -17,11 +19,7 @@ export default function LandingShell({ topRight, children }) {
 
       <main className="mx-auto flex max-w-7xl flex-wrap items-start gap-12 pb-12 lg:gap-14">
         <div className="min-w-0 flex-1 basis-[26rem]">
-          <h1 className="font-display text-5xl font-extrabold leading-[0.98] tracking-tight sm:text-6xl lg:text-7xl">
-            Different places.
-            <br />
-            <span className="text-pulse">One vibe.</span>
-          </h1>
+          <AnimatedHeading />
 
           <p className="mt-6 max-w-lg font-display text-xl font-bold leading-snug sm:text-2xl">
             Some moments are better shared. So is music.
