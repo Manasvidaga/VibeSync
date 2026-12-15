@@ -4,11 +4,6 @@ import { songKey } from '../lib/songs'
 import { input } from '../lib/ui'
 import SongRow from './SongRow'
 
-const SOURCES = [
-  ['youtube', 'YouTube', 'Most songs live here. Suggestions appear as you type.'],
-  ['jamendo', 'Jamendo', 'Free music from independent artists. Plays as audio only.'],
-]
-
 const RECENT_KEY = 'vibesync:recentSearches'
 
 const loadRecent = () => {
@@ -70,7 +65,6 @@ export default function MusicPanel({
   onAddToQueue,
   playlistTools,
 }) {
-  const [source, setSource] = useState('youtube')
   const [query, setQuery] = useState('')
   const [results, setResults] = useState([])
   const [searched, setSearched] = useState(false)
@@ -86,7 +80,7 @@ export default function MusicPanel({
 
   // Ask for suggestions shortly after typing pauses
   useEffect(() => {
-    if (source !== 'youtube' || q.length < 2) return
+    if (q.length < 2) return
     let cancelled = false
     const t = setTimeout(() => {
       api
@@ -102,7 +96,7 @@ export default function MusicPanel({
       cancelled = true
       clearTimeout(t)
     }
-  }, [q, source])
+  }, [q])
 
   // Close the list when tapping or clicking anywhere else
   useEffect(() => {
@@ -114,11 +108,9 @@ export default function MusicPanel({
   }, [])
 
   const items =
-    source !== 'youtube'
-      ? []
-      : q.length >= 2
-        ? suggestions
-        : recent.map((text) => ({ kind: 'recent', text, title: text, artist: '' }))
+    q.length >= 2
+      ? suggestions
+      : recent.map((text) => ({ kind: 'recent', text, title: text, artist: '' }))
   const open = listOpen && items.length > 0
 
   const doSearch = async (term) => {
@@ -130,8 +122,7 @@ export default function MusicPanel({
     setLoading(true)
     setError('')
     try {
-      const path = source === 'youtube' ? '/music/youtube' : '/music/search'
-      const { data } = await api.get(path, { params: { q: text } })
+      const { data } = await api.get('/music/youtube', { params: { q: text } })
       setResults(data)
       setSearched(true)
       const next = [text, ...recent.filter((r) => r.toLowerCase() !== text.toLowerCase())].slice(0, 6)
@@ -165,8 +156,6 @@ export default function MusicPanel({
       setActive(-1)
     }
   }
-
-  const hint = SOURCES.find(([id]) => id === source)[2]
 
   return (
     <section className="space-y-4">
@@ -255,26 +244,9 @@ export default function MusicPanel({
         </button>
       </form>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex rounded-xl bg-night p-1" role="group" aria-label="Music source">
-          {SOURCES.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => {
-                setSource(id)
-                setListOpen(false)
-              }}
-              aria-pressed={source === id}
-              className={`rounded-lg px-3 py-1 text-sm font-medium transition ${
-                source === id ? 'bg-raised text-snow' : 'text-fog hover:text-snow'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="text-sm text-fog">{hint}</p>
-      </div>
+      <p className="text-sm text-fog">
+        Suggestions appear as you type. The video tile stays visible while a song plays.
+      </p>
 
       {loading && <p className="text-fog">Searching…</p>}
       {error && (
@@ -283,7 +255,7 @@ export default function MusicPanel({
         </p>
       )}
       {!loading && !error && searched && results.length === 0 && (
-        <p className="text-fog">No matches. Try different words or switch the source.</p>
+        <p className="text-fog">No matches. Try different words.</p>
       )}
       {!searched && !loading && (
         <p className="rounded-2xl border border-dashed border-line px-5 py-6 text-fog">

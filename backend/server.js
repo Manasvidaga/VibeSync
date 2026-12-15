@@ -9,11 +9,11 @@ import musicRouter from './routes/music.js'
 import roomsRouter from './routes/rooms.js'
 import meRouter from './routes/me.js'
 import statsRouter from './routes/stats.js'
-import { requireAuth } from './lib/auth.js'
-import { setStatsEmitter, userCount } from './lib/stats.js'
-import { registerRoomSockets } from './sockets/room.js'
 import sharingRouter from './routes/sharing.js'
 import suggestRouter from './routes/suggest.js'
+import { requireAuth } from './lib/auth.js'
+import { getStats, setStatsEmitter } from './lib/stats.js'
+import { registerRoomSockets } from './sockets/room.js'
 
 dotenv.config()
 
@@ -54,17 +54,17 @@ const server = http.createServer(app)
 const io = new Server(server, { cors: { origin: allowedOrigins } })
 registerRoomSockets(io)
 
-// Public channel: landing pages listen here for the live sign-up count (capped at 500 listeners)
+// Public channel: landing pages listen here for live numbers (capped at 500 listeners)
 const statsNs = io.of('/stats')
 statsNs.use((socket, next) => (statsNs.sockets.size >= 500 ? next(new Error('busy')) : next()))
 statsNs.on('connection', async (socket) => {
   try {
-    socket.emit('users', { count: await userCount() })
+    socket.emit('stats', await getStats())
   } catch {
     // the page falls back to the normal request
   }
 })
-setStatsEmitter((count) => statsNs.emit('users', { count }))
+setStatsEmitter((stats) => statsNs.emit('stats', stats))
 
 const PORT = process.env.PORT || 5000
 server.listen(PORT, () => console.log(`Server running on port ${PORT}`))

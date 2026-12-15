@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Avatar from './Avatar'
 import ChatDock from './ChatDock'
@@ -11,6 +11,7 @@ import QueuePanel from './QueuePanel'
 import ReactionBar from './ReactionBar'
 import ReactionLayer from './ReactionLayer'
 import RecommendationPanel from './RecommendationPanel'
+import RoomTitle from './RoomTitle'
 import SharedWithMe from './SharedWithMe'
 import SyncedPlayer from './SyncedPlayer'
 import ThemeToggle from './ThemeToggle'
@@ -22,7 +23,6 @@ import { useRoomSync } from '../hooks/useRoomSync'
 import { useSharedPlaylists } from '../hooks/useSharedPlaylists'
 import { songKey } from '../lib/songs'
 import { btnPrimary } from '../lib/ui'
-import RoomTitle from './RoomTitle'
 
 const TABS = [
   ['search', 'Search'],
@@ -36,6 +36,7 @@ export default function RoomView({ roomCode }) {
   const userId = user.id
   const [copied, setCopied] = useState(false)
   const [tab, setTab] = useState('search')
+  const playerRef = useRef(null)
   const { favorites, keys: favoriteKeys, toggle: toggleFavorite } = useFavorites()
   const playlistManager = usePlaylists()
   const shared = useSharedPlaylists()
@@ -83,6 +84,21 @@ export default function RoomView({ roomCode }) {
   }
   const recs = useRecommendations(playback?.playId, recsOpen)
 
+  // Smoothly scroll up to the player so you see the song that just started
+  const scrollToPlayer = () => {
+    const el = playerRef.current
+    if (!el) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const top = el.getBoundingClientRect().top + window.scrollY - 76 // room for the sticky header
+    window.scrollTo({ top: Math.max(0, top), behavior: reduce ? 'auto' : 'smooth' })
+  }
+
+  // Every "Play" button in the room goes through this
+  const playNow = (song) => {
+    if (!canControl) return
+    actions.playNow(song)
+    scrollToPlayer()
+  }
 
   const copyLink = async () => {
     await navigator.clipboard.writeText(`${window.location.origin}/room/${roomCode}`)
@@ -161,12 +177,13 @@ export default function RoomView({ roomCode }) {
 
       <main className="mx-auto grid max-w-7xl gap-5 px-3 pb-28 pt-4 sm:gap-6 sm:px-6 sm:pt-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
         <div className="min-w-0 space-y-5 sm:space-y-6 lg:col-start-1">
-            <RoomTitle
+          <RoomTitle
             name={playback?.name ?? ''}
             code={roomCode}
             isHost={isHost}
             onRename={actions.renameRoom}
           />
+
           {error && (
             <p role="alert" className="rounded-xl bg-red-500/15 px-4 py-3 text-red-300">
               {error}
@@ -204,22 +221,24 @@ export default function RoomView({ roomCode }) {
                 </div>
               ))}
 
-          <SyncedPlayer
-            playback={playback}
-            getLatency={getLatency}
-            canControl={canControl}
-            isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
-            onToggleFavorite={toggleFavorite}
-            playlistTools={playlistManager.tools}
-            onPlay={actions.play}
-            onPause={actions.pause}
-            onSeek={actions.seek}
-            onNext={actions.next}
-            onPrev={actions.prev}
-            onRepeat={actions.setRepeat}
-            onAutoplay={actions.setAutoplay}
-            onEnded={actions.ended}
-          />
+          <div ref={playerRef}>
+            <SyncedPlayer
+              playback={playback}
+              getLatency={getLatency}
+              canControl={canControl}
+              isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
+              onToggleFavorite={toggleFavorite}
+              playlistTools={playlistManager.tools}
+              onPlay={actions.play}
+              onPause={actions.pause}
+              onSeek={actions.seek}
+              onNext={actions.next}
+              onPrev={actions.prev}
+              onRepeat={actions.setRepeat}
+              onAutoplay={actions.setAutoplay}
+              onEnded={actions.ended}
+            />
+          </div>
 
           <QueuePanel
             queue={playback?.queue ?? []}
@@ -284,7 +303,7 @@ export default function RoomView({ roomCode }) {
               canControl={canControl}
               favoriteKeys={favoriteKeys}
               onToggleFavorite={toggleFavorite}
-              onPlayNow={actions.playNow}
+              onPlayNow={playNow}
               onAddToQueue={actions.addToQueue}
               playlistTools={playlistManager.tools}
             />
@@ -297,7 +316,7 @@ export default function RoomView({ roomCode }) {
               canControl={canControl}
               favoriteKeys={favoriteKeys}
               onToggleFavorite={toggleFavorite}
-              onPlayNow={actions.playNow}
+              onPlayNow={playNow}
               onAddToQueue={actions.addToQueue}
               onAddManyToQueue={actions.addManyToQueue}
             />
@@ -311,7 +330,7 @@ export default function RoomView({ roomCode }) {
               canControl={canControl}
               favoriteKeys={favoriteKeys}
               onToggleFavorite={toggleFavorite}
-              onPlayNow={actions.playNow}
+              onPlayNow={playNow}
               onAddToQueue={actions.addToQueue}
               onAddManyToQueue={actions.addManyToQueue}
               playlistTools={playlistManager.tools}
@@ -323,7 +342,7 @@ export default function RoomView({ roomCode }) {
               favoriteKeys={favoriteKeys}
               onToggleFavorite={toggleFavorite}
               canControl={canControl}
-              onPlayNow={actions.playNow}
+              onPlayNow={playNow}
               onAddToQueue={actions.addToQueue}
               playlistTools={playlistManager.tools}
             />
