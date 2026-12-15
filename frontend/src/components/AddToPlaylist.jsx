@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { input } from '../lib/ui'
 
-export default function AddToPlaylist({ song, tools }) {
+export default function AddToPlaylist({ song, tools, className = '', mobileLeft = false }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [msg, setMsg] = useState('')
@@ -51,19 +51,23 @@ export default function AddToPlaylist({ song, tools }) {
     finish(res.error ?? `Saved to a new playlist, ${name.trim()}`)
   }
 
+  const menuSide = mobileLeft ? 'max-sm:left-0 max-sm:right-auto sm:right-0' : 'right-0'
+
   return (
-    <div ref={boxRef} className="relative">
+    <div ref={boxRef} className={`relative ${className}`}>
       <button
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="Add to a playlist"
-        className="rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line"
+        className="w-full whitespace-nowrap rounded-lg bg-raised px-2 py-2 text-[13px] font-medium transition hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm"
       >
         + Playlist
       </button>
 
       {open && (
-          <div className="absolute right-0 z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-panel p-2 shadow-xl">
+        <div
+          className={`absolute ${menuSide} z-30 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-line bg-panel p-2 shadow-xl`}
+        >
           {msg ? (
             <p className="p-2 text-sm text-sync">{msg}</p>
           ) : (

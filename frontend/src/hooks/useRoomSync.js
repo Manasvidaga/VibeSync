@@ -2,22 +2,25 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { socket } from '../lib/socket'
 import { alertsOn, notifyDesktop } from '../lib/chatAlerts'
 
-// Estimate (server clock - client clock) using the fastest of a few pings
-async function measureClockOffset() {
+// Estimate the one-way network delay from the fastest of a few pings.
+// We deliberately never compare clocks between devices: a phone's clock can be off by minutes.
+async function measureLatency() {
   let best = null
   for (let i = 0; i < 5; i++) {
     try {
-      const t0 = Date.now()
-      const serverNow = await socket.timeout(2000).emitWithAck('time:sync')
-      const t1 = Date.now()
-      const rtt = t1 - t0
-      if (!best || rtt < best.rtt) best = { rtt, offset: serverNow + rtt / 2 - t1 }
+      const t0 = performance.now()
+      await socket.timeout(2000).emitWithAck('time:sync')
+      const rtt = performance.now() - t0
+      if (best === null || rtt < best) best = rtt
     } catch {
       break
     }
   }
-  return best ? best.offset : 0
+  return best === null ? 0.1 : Math.min(best / 2000, 1.5) // seconds, one-way
 }
+
+// Remember when this device received a playback state, using only this device's own clock
+const stamp = (state) => ({ ...state, receivedAt: Date.now() })
 
 export function useRoomSync({ code, userId }) {
   const [connected, setConnected] = useState(false)
@@ -33,7 +36,7 @@ export function useRoomSync({ code, userId }) {
   const [unread, setUnread] = useState(0)
   const [popups, setPopups] = useState([])
   const [typing, setTyping] = useState({}) // userId -> name
-  const offsetRef = useRef(0)
+  const latencyRef = useRef(0.1)
   const joinRef = useRef(null)
 
   useEffect(() => {
@@ -48,7 +51,7 @@ export function useRoomSync({ code, userId }) {
               setError(res.error)
             } else {
               setError('')
-              setPlayback(res.state)
+              setPlayback(stamp(res.state))
               setParticipants(res.participants)
               setMessages(res.messages ?? [])
             }
@@ -72,7 +75,7 @@ export function useRoomSync({ code, userId }) {
     // Runs on first connect AND on every automatic reconnect
     const onConnect = async () => {
       setConnected(true)
-      offsetRef.current = await measureClockOffset()
+      latencyRef.current = await measureLatency()
       if (cancelled) return
       await join()
     }
@@ -84,7 +87,7 @@ export function useRoomSync({ code, userId }) {
       }
     }
     const onParticipants = (data) => setParticipants(data.participants)
-    const onState = (state) => setPlayback(state)
+    const onState = (state) => setPlayback(stamp(state))
     const onNotice = (text) => {
       const id = crypto.randomUUID()
       setNotices((n) => [...n.slice(-3), { id, text }])
@@ -175,7 +178,7 @@ export function useRoomSync({ code, userId }) {
     }
   }, [code, userId])
 
-  const getOffset = useCallback(() => offsetRef.current, [])
+  const getLatency = useCallback(() => latencyRef.current, [])
   const clearUnread = useCallback(() => {
     setUnread(0)
     setPopups([])
@@ -243,7 +246,7 @@ export function useRoomSync({ code, userId }) {
     popups,
     typingNames: Object.values(typing),
     clearUnread,
-    getOffset,
+    getLatency,
     actions,
   }
 }

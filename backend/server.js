@@ -13,6 +13,7 @@ import { requireAuth } from './lib/auth.js'
 import { setStatsEmitter, userCount } from './lib/stats.js'
 import { registerRoomSockets } from './sockets/room.js'
 import sharingRouter from './routes/sharing.js'
+import suggestRouter from './routes/suggest.js'
 
 dotenv.config()
 
@@ -41,6 +42,7 @@ app.use(express.json())
 
 app.use('/api/auth', authRouter)
 app.use('/api/music', requireAuth, musicRouter)
+app.use('/api/suggest', requireAuth, suggestRouter)
 app.use('/api/rooms', roomsRouter)
 app.use('/api/me', meRouter)
 app.use('/api/sharing', sharingRouter)

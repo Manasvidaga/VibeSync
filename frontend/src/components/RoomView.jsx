@@ -56,7 +56,7 @@ export default function RoomView({ roomCode }) {
     popups,
     typingNames,
     clearUnread,
-    getOffset,
+    getLatency,
     actions,
   } = useRoomSync({ code: roomCode, userId })
 
@@ -206,7 +206,7 @@ export default function RoomView({ roomCode }) {
 
           <SyncedPlayer
             playback={playback}
-            getOffset={getOffset}
+            getLatency={getLatency}
             canControl={canControl}
             isFavorite={current ? favoriteKeys.has(songKey(current)) : false}
             onToggleFavorite={toggleFavorite}

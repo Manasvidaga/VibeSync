@@ -56,7 +56,7 @@ function makeEngine(provider, ytPlayer, audioEl) {
 
 export default function SyncedPlayer({
   playback,
-  getOffset,
+  getLatency,
   canControl = true,
   isFavorite = false,
   onToggleFavorite,
@@ -102,14 +102,12 @@ export default function SyncedPlayer({
       // storage unavailable, the choice just won't be remembered
     }
   }
-
-  // Where the room is right now, according to the server's timeline
   const targetPosition = useCallback(
     (state) =>
       state.isPlaying
-        ? state.position + (Date.now() + getOffset() - state.serverTime) / 1000
+        ? state.position + getLatency() + (Date.now() - state.receivedAt) / 1000
         : state.position,
-    [getOffset]
+    [getLatency]
   )
 
   // Move the local player to match the server's playback state
@@ -387,9 +385,10 @@ export default function SyncedPlayer({
             disabled={!duration || !canControl}
             onChange={(e) => setDragging(Number(e.target.value))}
             onPointerUp={commitSeek}
+            onPointerCancel={() => setDragging(null)}
             onKeyUp={commitSeek}
             aria-label="Seek"
-            className="h-1.5 min-w-0 flex-1 cursor-pointer accent-pulse disabled:cursor-not-allowed disabled:opacity-50"
+            className="h-6 min-w-0 flex-1 cursor-pointer touch-pan-y accent-pulse disabled:cursor-not-allowed disabled:opacity-50 sm:h-1.5"
           />
           <span className="w-11 text-sm tabular-nums text-fog">{fmt(duration)}</span>
         </div>
