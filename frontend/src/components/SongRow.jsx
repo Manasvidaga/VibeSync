@@ -66,7 +66,7 @@ export default function SongRow({
           disabled={!canControl}
           className={`${btn} bg-pulse font-semibold text-night hover:brightness-110 disabled:opacity-40`}
         >
-          Play
+          Play now
         </button>
         <button onClick={add} className={`${btn} bg-raised hover:bg-line`}>
           {added ? 'Queued' : 'Queue'}
