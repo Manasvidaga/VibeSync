@@ -1,29 +1,30 @@
 import { useEffect, useRef, useState } from 'react'
 import Avatar from './Avatar'
-import Linkify from './Linkify'
+import ChatMessage from './ChatMessage'
+import { useKeyboardInset } from '../hooks/useKeyboardInset'
 import { alertsOn, saveAlerts } from '../lib/chatAlerts'
+import { EMOJIS } from '../lib/emojis'
 import { input } from '../lib/ui'
 
-const REACT_EMOJIS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
-
-const EMOJIS = [
-  '😀', '😂', '🤣', '😊', '😍', '🥰', '😘', '😎',
-  '🤩', '😅', '😉', '🙂', '😭', '😢', '😡', '🥺',
-  '😴', '🤔', '🙄', '😬', '🤗', '😇', '🥳', '🤯',
-  '👍', '👎', '👏', '🙌', '🙏', '💪', '👋', '🤝',
-  '❤️', '💔', '🔥', '✨', '🎉', '🎶', '🎧', '🎵',
-  '💯', '😮', '😱', '🤭', '😏', '😋', '🤤', '🫶',
-]
-
-const timeOf = (ms) =>
-  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const GROUP_MS = 3 * 60 * 1000 // messages this close together from one person are grouped
 
 const describeError = (code) =>
   ({
     slow_down: 'Slow down a little.',
-    not_in_room: "You're not connected to the room yet. Try again in a moment.",
-    timeout: 'No response from the server. Check your connection.',
-  })[code] || "That message didn't send."
+    not_in_room: "You're not connected to the room yet.",
+    timeout: 'No response from the server.',
+  })[code] || ''
+
+const dayKey = (ms) => new Date(ms).toDateString()
+
+const dayLabel = (ms) => {
+  const d = new Date(ms)
+  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diff = Math.round((start(new Date()) - start(d)) / 86400000)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Yesterday'
+  return d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+}
 
 const storageKey = (code) => `vibesync:chatClearedAt:${code}`
 
@@ -35,8 +36,8 @@ const readCleared = (code) => {
   }
 }
 
+const HINT_KEY = 'vibesync:chatHintSeen'
 const smallBtn = 'rounded-lg bg-raised px-3 py-1.5 text-sm font-medium transition hover:bg-line'
-const linkBtn = 'transition hover:text-snow'
 
 export default function ChatDock({
   roomCode,
@@ -55,31 +56,89 @@ export default function ChatDock({
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
-  const [sendError, setSendError] = useState('')
-  const [menu, setMenu] = useState(null) // null | 'options' | 'confirm'
+  const [menu, setMenu] = useState(null) // header Clear menu: null | 'options' | 'confirm'
   const [clearedAt, setClearedAt] = useState(() => readCleared(roomCode))
   const [alerts, setAlerts] = useState(alertsOn)
   const [dismissed, setDismissed] = useState(() => new Set())
   const [replyTo, setReplyTo] = useState(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
-  const [reactFor, setReactFor] = useState(null) // message id whose reaction row is open
+  const [menuId, setMenuId] = useState(null) // message whose reactions and actions are open
   const [flashId, setFlashId] = useState(null)
+  const [pending, setPending] = useState([]) // messages still being sent, or that failed
+  const [atBottom, setAtBottom] = useState(true)
+  const [seenLen, setSeenLen] = useState(0)
+  const [coarse] = useState(() => window.matchMedia('(pointer: coarse)').matches)
+  const [hintSeen, setHintSeen] = useState(() => {
+    try {
+      return localStorage.getItem(HINT_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
   const [perm, setPerm] = useState(() =>
     typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
   )
   const listRef = useRef(null)
   const inputRef = useRef(null)
   const lastTyped = useRef(0)
+  const stick = useRef(true) // true while the list is scrolled to the bottom
+  const kb = useKeyboardInset(open)
 
-  // Messages the person has cleared on this device stay hidden; new ones still show
+  // What to show: saved messages, plus the ones still on their way
+  const arrived = new Set(messages.map((m) => m.clientId).filter(Boolean))
   const visible = messages.filter((m) => m.createdAt > clearedAt)
+  const rows = [
+    ...visible.map((m) => ({ ...m, mine: m.userId === userId })),
+    ...pending
+      .filter((p) => !arrived.has(p.clientId))
+      .map((p) => ({
+        id: p.clientId,
+        clientId: p.clientId,
+        userId,
+        name: 'You',
+        text: p.text,
+        createdAt: p.createdAt,
+        replyTo: p.replyPreview,
+        reactions: [],
+        mine: true,
+        status: p.status,
+        error: p.error,
+      })),
+  ]
+  const hiddenCount = messages.length - visible.length
   const shownPopups = popups.filter((p) => !dismissed.has(p.id))
+  const newBelow = atBottom ? 0 : Math.max(0, rows.length - seenLen)
+  const lastMine = rows[rows.length - 1]?.mine
+  const showHint = coarse && !hintSeen && visible.length > 0
 
-  // Keep the newest message in view
+  // Jump straight to the newest message when the chat opens
   useEffect(() => {
+    if (!open) return
     const el = listRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [visible.length, open])
+    stick.current = true
+  }, [open])
+
+  // Glide to a new message if you're at the bottom, or if you just sent it
+  useEffect(() => {
+    const el = listRef.current
+    if (!el || !(stick.current || lastMine)) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' })
+  }, [rows.length, lastMine])
+
+  const onScroll = () => {
+    const el = listRef.current
+    if (!el) return
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+    const wasNear = stick.current
+    stick.current = near
+    setAtBottom(near)
+    if (near || wasNear) setSeenLen(rows.length)
+  }
+
+  const scrollDown = () =>
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
 
   // While the chat is open, nothing counts as unread
   useEffect(() => {
@@ -94,27 +153,36 @@ export default function ChatDock({
     }
   }, [unread])
 
-  // Escape closes the chat
+  // Escape closes the innermost thing first
   useEffect(() => {
     if (!open) return
     const onKey = (e) => {
-      if (e.key === 'Escape') {
-        onSeen?.()
-        setMenu(null)
-        setEmojiOpen(false)
-        setReactFor(null)
-        setOpen(false)
-      }
+      if (e.key !== 'Escape') return
+      if (menuId) return setMenuId(null)
+      if (emojiOpen) return setEmojiOpen(false)
+      onSeen?.()
+      setMenu(null)
+      setOpen(false)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onSeen])
+  }, [open, onSeen, menuId, emojiOpen])
+
+  // Tapping anywhere outside the open message closes its menu
+  useEffect(() => {
+    if (!menuId) return
+    const onDown = (e) => {
+      if (!document.getElementById(`msg-${menuId}`)?.contains(e.target)) setMenuId(null)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [menuId])
 
   const toggle = () => {
     setOpen((o) => !o)
     setMenu(null)
+    setMenuId(null)
     setEmojiOpen(false)
-    setReactFor(null)
     onSeen?.()
   }
 
@@ -126,6 +194,15 @@ export default function ChatDock({
 
   const askPermission = () => {
     Promise.resolve(Notification.requestPermission()).then(setPerm)
+  }
+
+  const dismissHint = () => {
+    setHintSeen(true)
+    try {
+      localStorage.setItem(HINT_KEY, '1')
+    } catch {
+      // storage unavailable, the tip may show again
+    }
   }
 
   const clearForMe = () => {
@@ -146,10 +223,12 @@ export default function ChatDock({
     setMenu(null)
   }
 
+  const toggleMenu = (id) => setMenuId((cur) => (id === null || cur === id ? null : id))
+
   const startReply = (m) => {
     setReplyTo(m)
+    setMenuId(null)
     setEmojiOpen(false)
-    setReactFor(null)
     inputRef.current?.focus()
   }
 
@@ -185,28 +264,63 @@ export default function ChatDock({
     })
   }
 
-  const submit = async (e) => {
+  const deliver = async (item) => {
+    const res = await onSend?.({
+      text: item.text,
+      replyToId: item.replyToId,
+      clientId: item.clientId,
+    })
+    setPending((list) =>
+      res?.ok
+        ? list.filter((p) => p.clientId !== item.clientId)
+        : list.map((p) =>
+            p.clientId === item.clientId
+              ? { ...p, status: 'failed', error: describeError(res?.error) }
+              : p
+          )
+    )
+  }
+
+  // Show the message at once, then send it. If sending fails, it stays with Retry and Discard.
+  const submit = (e) => {
     e.preventDefault()
     const value = text.trim()
     if (!value || !onSend) return
-    const res = await onSend({ text: value, replyToId: replyTo?.id })
-    if (res?.error) return setSendError(describeError(res.error))
-    setSendError('')
+    const item = {
+      clientId: crypto.randomUUID(),
+      text: value,
+      replyToId: replyTo?.id,
+      replyPreview: replyTo && { id: replyTo.id, name: replyTo.name, text: replyTo.text },
+      createdAt: Math.max(Date.now(), messages[messages.length - 1]?.createdAt ?? 0),
+      status: 'sending',
+      error: '',
+    }
+    setPending((list) => [...list, item])
     setText('')
     setReplyTo(null)
     setEmojiOpen(false)
+    deliver(item)
   }
 
-  const hiddenCount = messages.length - visible.length
+  const retry = (m) => {
+    const item = pending.find((p) => p.clientId === m.clientId)
+    if (!item) return
+    setPending((list) =>
+      list.map((p) => (p.clientId === item.clientId ? { ...p, status: 'sending', error: '' } : p))
+    )
+    deliver(item)
+  }
+
+  const discard = (m) => setPending((list) => list.filter((p) => p.clientId !== m.clientId))
 
   const typingText =
     typingNames.length === 0
       ? ''
       : typingNames.length === 1
-        ? `${typingNames[0]} is typing…`
+        ? `${typingNames[0]} is typing`
         : typingNames.length === 2
-          ? `${typingNames[0]} and ${typingNames[1]} are typing…`
-          : 'Several people are typing…'
+          ? `${typingNames[0]} and ${typingNames[1]} are typing`
+          : 'Several people are typing'
 
   return (
     <>
@@ -214,7 +328,8 @@ export default function ChatDock({
         <section
           id="chat-panel"
           aria-label="Room chat"
-          className="fixed inset-x-2 bottom-2 top-16 z-40 flex flex-col rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-96"
+          style={{ '--kb': `${kb}px` }}
+          className="chat-open fixed inset-x-2 bottom-[calc(0.5rem+var(--kb))] top-16 z-40 flex flex-col overflow-hidden rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-96"
         >
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="font-display text-xl font-bold">Chat</h2>
@@ -224,7 +339,7 @@ export default function ChatDock({
                 aria-pressed={alerts}
                 aria-label={alerts ? 'Mute chat alerts' : 'Turn chat alerts on'}
                 title={alerts ? 'Chat alerts are on. Click to mute.' : 'Chat alerts are muted'}
-                className={`grid h-8 w-8 place-items-center rounded-lg transition hover:bg-raised ${
+                className={`grid h-9 w-9 place-items-center rounded-lg transition hover:bg-raised ${
                   alerts ? 'text-pulse' : 'text-fog hover:text-snow'
                 }`}
               >
@@ -246,14 +361,14 @@ export default function ChatDock({
                 onClick={() => setMenu((m) => (m ? null : 'options'))}
                 disabled={visible.length === 0}
                 aria-expanded={Boolean(menu)}
-                className="rounded-lg px-2.5 py-1 text-sm text-fog transition hover:bg-raised hover:text-snow disabled:opacity-40"
+                className="rounded-lg px-2.5 py-2 text-sm text-fog transition hover:bg-raised hover:text-snow disabled:opacity-40"
               >
                 Clear
               </button>
               <button
                 onClick={toggle}
                 aria-label="Close chat"
-                className="grid h-8 w-8 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
+                className="grid h-9 w-9 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
               >
                 ✕
               </button>
@@ -267,6 +382,19 @@ export default function ChatDock({
               </span>
               <button onClick={askPermission} className={smallBtn}>
                 Enable
+              </button>
+            </div>
+          )}
+
+          {showHint && (
+            <div className="flex items-center gap-2 border-b border-line bg-raised/50 px-4 py-2 text-xs text-fog">
+              <span className="flex-1">Swipe a message to reply. Press and hold to react.</span>
+              <button
+                onClick={dismissHint}
+                aria-label="Dismiss tip"
+                className="grid h-7 w-7 place-items-center rounded-lg hover:bg-raised hover:text-snow"
+              >
+                ✕
               </button>
             </div>
           )}
@@ -318,141 +446,100 @@ export default function ChatDock({
             </div>
           )}
 
-          <div
-            ref={listRef}
-            role="log"
-            aria-live="polite"
-            className="flex-1 space-y-3 overflow-y-auto px-4 py-4"
-          >
-            {visible.length === 0 && (
-              <p className="px-1 text-sm text-fog">
-                {hiddenCount > 0
-                  ? 'You cleared the earlier messages. New ones will show up here.'
-                  : 'No messages yet. Say hi to the room.'}
-              </p>
-            )}
-            {visible.map((m) => {
-              const mine = m.userId === userId
-              return (
-                <div
-                  id={`msg-${m.id}`}
-                  key={m.id}
-                  className={`flex gap-2.5 rounded-2xl p-1 transition-colors duration-500 ${
-                    flashId === m.id ? 'bg-pulse/15' : ''
-                  } ${mine ? 'flex-row-reverse' : ''}`}
-                >
-                  <Avatar name={m.name} size={28} />
-                  <div
-                    className={`flex min-w-0 max-w-[80%] flex-col ${
-                      mine ? 'items-end' : 'items-start'
-                    }`}
-                  >
-                    <span className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-fog">
-                      <span>
-                        {mine ? 'You' : m.name}, {timeOf(m.createdAt)}
-                      </span>
-                      <button onClick={() => startReply(m)} className={linkBtn}>
-                        Reply
-                      </button>
-                      <button
-                        onClick={() => setReactFor((id) => (id === m.id ? null : m.id))}
-                        aria-expanded={reactFor === m.id}
-                        className={linkBtn}
-                      >
-                        React
-                      </button>
-                      {(isHost || mine) && onDelete && (
-                        <button
-                          onClick={() => onDelete(m.id)}
-                          aria-label="Delete message"
-                          className="text-fog/70 transition hover:text-red-300"
-                        >
-                          ✕
-                        </button>
-                      )}
-                    </span>
+          <div className="relative min-h-0 flex-1">
+            <div
+              ref={listRef}
+              onScroll={onScroll}
+              role="log"
+              className="h-full overflow-y-auto overscroll-contain px-3 pb-2 pt-1"
+            >
+              {rows.length === 0 && (
+                <p className="px-2 pt-3 text-sm text-fog">
+                  {hiddenCount > 0
+                    ? 'You cleared the earlier messages. New ones will show up here.'
+                    : 'No messages yet. Say hi to the room.'}
+                </p>
+              )}
 
-                    {reactFor === m.id && (
-                      <div className="mb-1 flex gap-1 rounded-full border border-line bg-night/60 px-2 py-1">
-                        {REACT_EMOJIS.map((e) => (
-                          <button
-                            key={e}
-                            onClick={() => {
-                              onReact?.(m.id, e)
-                              setReactFor(null)
-                            }}
-                            aria-label={`React with ${e}`}
-                            className="rounded-full px-1 text-lg transition hover:scale-125"
-                          >
-                            {e}
-                          </button>
-                        ))}
+              {rows.map((m, i) => {
+                const prev = rows[i - 1]
+                const newDay = !prev || dayKey(prev.createdAt) !== dayKey(m.createdAt)
+                const first =
+                  newDay || prev.userId !== m.userId || m.createdAt - prev.createdAt > GROUP_MS
+                return (
+                  <div key={m.id}>
+                    {newDay && (
+                      <div className="my-3 flex justify-center">
+                        <span className="rounded-full bg-raised px-3 py-1 text-xs text-fog">
+                          {dayLabel(m.createdAt)}
+                        </span>
                       </div>
                     )}
-
-                    {m.replyTo && (
-                      <button
-                        onClick={() => jumpTo(m.replyTo.id)}
-                        className="mb-1 block max-w-full rounded-xl border-l-2 border-pulse bg-night/40 px-3 py-1.5 text-left text-xs transition hover:bg-night/60"
-                      >
-                        <span className="block font-semibold">{m.replyTo.name}</span>
-                        <span className="line-clamp-2 break-words text-fog">{m.replyTo.text}</span>
-                      </button>
-                    )}
-
-                    <p
-                      className={`break-words rounded-2xl px-3.5 py-2 text-sm ${
-                        mine
-                          ? 'rounded-tr-md bg-pulse text-night'
-                          : 'rounded-tl-md bg-raised text-snow'
-                      }`}
-                    >
-                      <Linkify text={m.text} />
-                    </p>
-
-                    {m.reactions?.length > 0 && (
-                      <div className={`mt-1 flex flex-wrap gap-1 ${mine ? 'justify-end' : ''}`}>
-                        {m.reactions.map((r) => {
-                          const iReacted = r.users.includes(userId)
-                          return (
-                            <button
-                              key={r.emoji}
-                              onClick={() => onReact?.(m.id, r.emoji)}
-                              aria-pressed={iReacted}
-                              aria-label={`${r.emoji} ${r.users.length}`}
-                              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs transition ${
-                                iReacted
-                                  ? 'border-pulse bg-pulse/15 text-snow'
-                                  : 'border-line bg-night/40 text-fog hover:text-snow'
-                              }`}
-                            >
-                              <span>{r.emoji}</span>
-                              <span className="tabular-nums">{r.users.length}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )}
+                    <ChatMessage
+                      m={m}
+                      mine={m.mine}
+                      first={first}
+                      userId={userId}
+                      canDelete={!m.status && (isHost || m.mine)}
+                      menuOpen={menuId === m.id}
+                      flash={flashId === m.id}
+                      onMenu={toggleMenu}
+                      onReply={startReply}
+                      onReact={onReact}
+                      onDelete={onDelete}
+                      onJump={jumpTo}
+                      onRetry={retry}
+                      onDiscard={discard}
+                    />
                   </div>
-                </div>
-              )
-            })}
+                )
+              })}
+            </div>
+
+            {!atBottom && (
+              <button
+                onClick={scrollDown}
+                className="msg-pop absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-line bg-panel px-3.5 py-1.5 text-sm font-medium shadow-lg transition hover:bg-raised"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+                {newBelow > 0 ? `${newBelow} new` : 'Latest'}
+              </button>
+            )}
           </div>
 
-          {sendError && <p className="px-5 pb-1 text-sm text-amber-300">{sendError}</p>}
-          <p aria-live="polite" className="h-5 px-5 text-xs text-fog">
-            {typingText}
-          </p>
+          <div aria-live="polite" className="h-6 px-4 text-xs text-fog">
+            {typingText && (
+              <span className="inline-flex items-center gap-1.5">
+                {typingText}
+                <span className="typing-dots" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              </span>
+            )}
+          </div>
 
           {emojiOpen && (
-            <div className="grid grid-cols-8 gap-1 border-t border-line bg-night/40 p-3">
+            <div className="msg-pop grid grid-cols-8 gap-1 border-t border-line bg-night/40 p-3">
               {EMOJIS.map((e) => (
                 <button
                   key={e}
                   type="button"
                   onClick={() => insertEmoji(e)}
                   aria-label={`Insert ${e}`}
-                  className="rounded-lg py-1 text-xl transition hover:bg-raised"
+                  className="rounded-lg py-1 text-xl transition hover:bg-raised active:scale-90"
                 >
                   {e}
                 </button>
@@ -461,7 +548,7 @@ export default function ChatDock({
           )}
 
           {replyTo && (
-            <div className="flex items-center gap-3 border-t border-line bg-raised/50 px-4 py-2 text-sm">
+            <div className="msg-pop flex items-center gap-3 border-t border-line bg-raised/50 px-4 py-2 text-sm">
               <div className="min-w-0 flex-1 border-l-2 border-pulse pl-3">
                 <p className="text-xs font-semibold">
                   Replying to {replyTo.userId === userId ? 'yourself' : replyTo.name}
@@ -471,21 +558,27 @@ export default function ChatDock({
               <button
                 onClick={() => setReplyTo(null)}
                 aria-label="Cancel reply"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
               >
                 ✕
               </button>
             </div>
           )}
 
-          <form onSubmit={submit} className="flex gap-2 border-t border-line p-3">
+          <form
+            onSubmit={submit}
+            style={{
+              paddingBottom: kb > 0 ? '0.75rem' : 'calc(0.75rem + env(safe-area-inset-bottom))',
+            }}
+            className="flex items-center gap-2 border-t border-line px-3 pt-3"
+          >
             <button
               type="button"
               onClick={() => setEmojiOpen((o) => !o)}
               aria-expanded={emojiOpen}
               aria-label="Add an emoji"
               title="Emoji"
-              className={`grid h-10 w-10 shrink-0 place-items-center self-center rounded-xl transition ${
+              className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition ${
                 emojiOpen ? 'bg-pulse text-night' : 'bg-raised text-fog hover:text-snow'
               }`}
             >
@@ -510,10 +603,15 @@ export default function ChatDock({
               placeholder="Message the room"
               aria-label="Message"
               maxLength={500}
-              autoFocus
+              autoComplete="off"
+              enterKeyHint="send"
               className={`${input} py-2`}
             />
-            <button className="rounded-xl bg-pulse px-4 font-semibold text-night transition hover:brightness-110">
+            <button
+              disabled={!text.trim()}
+              aria-label="Send message"
+              className="grid h-10 shrink-0 place-items-center rounded-xl bg-pulse px-4 font-semibold text-night transition hover:brightness-110 disabled:opacity-50"
+            >
               Send
             </button>
           </form>
@@ -546,7 +644,7 @@ export default function ChatDock({
               <button
                 onClick={() => setDismissed((s) => new Set(s).add(p.id))}
                 aria-label="Dismiss"
-                className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-snow"
               >
                 ✕
               </button>

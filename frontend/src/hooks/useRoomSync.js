@@ -94,7 +94,14 @@ export function useRoomSync({ code, userId }) {
       setTimeout(() => setNotices((n) => n.filter((x) => x.id !== id)), 4000)
     }
     const onMessage = (msg) => {
-      setMessages((list) => (list.some((m) => m.id === msg.id) ? list : [...list, msg].slice(-200)))
+      setMessages((list) =>
+        list.some((m) => m.id === msg.id) ? list : [...list, { ...msg, fresh: true }].slice(-200)
+      )
+      setTimeout(
+        () =>
+          setMessages((list) => list.map((m) => (m.id === msg.id ? { ...m, fresh: false } : m))),
+        800
+      )
       stopTyping(msg.userId)
       if (msg.userId === userId) return
 

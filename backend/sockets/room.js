@@ -21,8 +21,9 @@ const EMPTY_ROOM_GRACE_MS = 60_000
 const MAX_QUEUE = 50
 const MAX_HISTORY = 20
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
-// Emojis people can attach to a single chat message
-const MSG_REACTIONS = ['❤️', '😂', '👍', '🔥', '😮', '😢']
+// Reactions on a chat message: any single emoji is allowed, and nothing else
+const EMOJI_RE = /^[\p{Extended_Pictographic}\u200D\uFE0F\u{1F3FB}-\u{1F3FF}]{1,16}$/u
+const isEmoji = (v) => typeof v === 'string' && EMOJI_RE.test(v)
 const MAX_MSG_REACTIONS = 300
 
 function newState(room) {
@@ -693,7 +694,7 @@ export function registerRoomSockets(io) {
     // ---------- chat ----------
     socket.on('chat:send', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {}
-      const { text, replyToId } = payload || {}
+      const { text, replyToId, clientId } = payload || {}
       const { code, who } = context()
 
       if (!who) {
@@ -742,7 +743,10 @@ export function registerRoomSockets(io) {
       } catch (err) {
         console.error('Saving message failed:', err.message) // still deliver it live
       }
-      io.to(code).emit('chat:message', msg)
+      io.to(code).emit('chat:message', {
+        ...msg,
+        clientId: typeof clientId === 'string' ? clientId.slice(0, 64) : undefined,
+      })
       reply({ ok: true })
     })
 
@@ -774,29 +778,36 @@ export function registerRoomSockets(io) {
       io.to(code).emit('room:notice', `${who.name} cleared the chat`)
     })
 
-        // React to one chat message; reacting again with the same emoji removes it
+    // React to one chat message. Like WhatsApp: one reaction per person.
+    // The same emoji again removes it; a different emoji replaces it.
     socket.on('chat:react', async (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {}
       const { id, emoji } = payload || {}
       const { code, who } = context()
       if (!who) return reply({ error: 'not_in_room' })
-      if (typeof id !== 'string' || !mongoose.isValidObjectId(id) || !MSG_REACTIONS.includes(emoji)) {
+      if (typeof id !== 'string' || !mongoose.isValidObjectId(id) || !isEmoji(emoji)) {
         return reply({ error: 'invalid' })
       }
       if (rateLimited(socket, 'msgReactTimes', 15, 10000)) return reply({ error: 'slow_down' })
 
       try {
         const base = { _id: id, roomCode: code }
-        const mine = { emoji, userId: who.userId }
-        const has = await Message.exists({ ...base, reactions: { $elemMatch: mine } })
-        const doc = has
-          ? await Message.findOneAndUpdate(base, { $pull: { reactions: mine } }, { returnDocument: 'after' }).lean()
-          : await Message.findOneAndUpdate(
-              { ...base, [`reactions.${MAX_MSG_REACTIONS - 1}`]: { $exists: false } },
-              { $push: { reactions: mine } },
-              { returnDocument: 'after' }
-            ).lean()
+        const current = await Message.findOne(base).select('reactions').lean()
+        if (!current) return reply({ error: 'not_found' })
+
+        const mine = (current.reactions || []).find((r) => r.userId === who.userId)
+        await Message.updateOne(base, { $pull: { reactions: { userId: who.userId } } })
+
+        const doc =
+          mine?.emoji === emoji
+            ? await Message.findOne(base).select('reactions').lean()
+            : await Message.findOneAndUpdate(
+                { ...base, [`reactions.${MAX_MSG_REACTIONS - 1}`]: { $exists: false } },
+                { $push: { reactions: { emoji, userId: who.userId } } },
+                { returnDocument: 'after' }
+              ).lean()
         if (!doc) return reply({ error: 'not_found' })
+
         io.to(code).emit('chat:reactions', { id, reactions: groupReactions(doc.reactions) })
         reply({ ok: true })
       } catch (err) {
