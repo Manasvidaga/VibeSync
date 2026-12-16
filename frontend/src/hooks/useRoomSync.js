@@ -184,7 +184,38 @@ export function useRoomSync({ code, userId }) {
       socket.disconnect()
     }
   }, [code, userId])
+  // Tell the server whether this tab is being used (online) or not (active)
+  useEffect(() => {
+    if (!connected) return
+    let timer
 
+    const report = () => {
+      if (!socket.connected) return
+      const using = document.visibilityState === 'visible' && document.hasFocus()
+      socket.emit('presence:set', using ? 'online' : 'active')
+    }
+
+    const onChange = () => {
+      clearTimeout(timer)
+      if (document.hidden) return report() // switched tabs: report immediately
+      timer = setTimeout(report, 250) // focus can bounce, e.g. clicking the YouTube player
+    }
+
+    report()
+    // Backup for focus changes the browser doesn't tell us about. The server ignores repeats.
+    const interval = setInterval(report, 2000)
+    window.addEventListener('focus', onChange)
+    window.addEventListener('blur', onChange)
+    document.addEventListener('visibilitychange', onChange)
+
+    return () => {
+      clearTimeout(timer)
+      clearInterval(interval)
+      window.removeEventListener('focus', onChange)
+      window.removeEventListener('blur', onChange)
+      document.removeEventListener('visibilitychange', onChange)
+    }
+  }, [connected, participants]) // participants changes when we join, so we report right after joining
   const getLatency = useCallback(() => latencyRef.current, [])
   const clearUnread = useCallback(() => {
     setUnread(0)
