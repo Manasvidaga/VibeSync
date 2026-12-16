@@ -16,6 +16,8 @@ export default function SongRow({
   onAddToQueue,
   playlistTools,
   onRemove,
+  removeLabel = 'Remove from playlist',
+  removeIcon = 'x',
 }) {
   const [added, setAdded] = useState(false)
 
@@ -40,9 +42,7 @@ export default function SongRow({
         {note && <p className="text-xs text-fog/80">{note}</p>}
       </div>
 
-      <div
-        className={`flex w-full items-center gap-1.5 sm:w-auto ${onRemove ? 'flex-wrap' : ''}`}
-      >
+      <div className="flex w-full items-center gap-1.5 sm:w-auto">
         <button
           onClick={() => onToggleFavorite(song)}
           aria-pressed={isFavorite}
@@ -74,10 +74,26 @@ export default function SongRow({
         {onRemove && (
           <button
             onClick={() => onRemove(song)}
-            aria-label="Remove from playlist"
+            aria-label={removeLabel}
+            title={removeLabel}
             className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-fog transition hover:bg-raised hover:text-red-300"
           >
-            ✕
+            {removeIcon === 'trash' ? (
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M10 11v6M14 11v6" />
+              </svg>
+            ) : (
+              '✕'
+            )}
           </button>
         )}
       </div>

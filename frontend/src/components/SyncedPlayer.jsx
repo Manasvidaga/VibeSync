@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AddToPlaylist from './AddToPlaylist'
 import Avatar from './Avatar'
+import VolumeControl from './VolumeControl'
 import YouTubePlayer from './YouTubePlayer'
 
 const DRIFT = 1.2 // seconds of drift we tolerate before jumping back in line
@@ -9,6 +10,26 @@ const STALL_TICKS = 5 // x 500ms of "should be playing but isn't" before asking 
 
 const REPEAT_NEXT = { off: 'all', all: 'one', one: 'off' }
 const REPEAT_LABEL = { off: 'Repeat off', all: 'Repeat all', one: 'Repeat song' }
+
+const VOL_KEY = 'vibesync:volume'
+const DEFAULT_VOL = { level: 80, muted: false }
+
+function loadVolume() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOL_KEY) || 'null')
+    if (v && Number.isFinite(v.level)) {
+      return { level: Math.min(100, Math.max(0, Math.round(v.level))), muted: Boolean(v.muted) }
+    }
+  } catch {
+    // unreadable, fall back to the default
+  }
+  return DEFAULT_VOL
+}
+
+// Web pages can't change media volume on iPhones and iPads, only the hardware buttons can
+const isIOS = () =>
+  /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
 const fmt = (s = 0) => {
   const t = Math.max(0, Math.floor(s))
@@ -31,6 +52,11 @@ function makeEngine(provider, ytPlayer, audioEl) {
       duration: () => ytPlayer.getDuration() || 0,
       isPlaying: () => [1, 3].includes(ytPlayer.getPlayerState()), // playing or buffering
       settled: () => ytPlayer.getPlayerState() === 1, // actually playing, not buffering
+      setVolume: (level, muted) => {
+        ytPlayer.setVolume(level)
+        if (muted) ytPlayer.mute()
+        else ytPlayer.unMute()
+      },
     }
   }
   if (provider === 'jamendo' && audioEl) {
@@ -49,6 +75,10 @@ function makeEngine(provider, ytPlayer, audioEl) {
       duration: () => (Number.isFinite(audioEl.duration) ? audioEl.duration : 0),
       isPlaying: () => !audioEl.paused,
       settled: () => !audioEl.paused && audioEl.readyState >= 3,
+      setVolume: (level, muted) => {
+        audioEl.volume = level / 100
+        audioEl.muted = muted
+      },
     }
   }
   return null
@@ -77,6 +107,7 @@ export default function SyncedPlayer({
   const ytRef = useRef(null)
   const loadedKeyRef = useRef(null)
   const playbackRef = useRef(playback)
+  const volRef = useRef(null) // the volume to apply; stays null on iPhones, where it can't be set
   const stallRef = useRef(0)
   const lastFixRef = useRef(0)
 
@@ -85,6 +116,8 @@ export default function SyncedPlayer({
   const [dragging, setDragging] = useState(null)
   const [error, setError] = useState('')
   const [needsTap, setNeedsTap] = useState(false)
+  const [vol, setVol] = useState(loadVolume)
+  const [ios] = useState(isIOS)
   const [showVideo, setShowVideo] = useState(() => {
     try {
       return localStorage.getItem('together:showVideo') === '1'
@@ -102,6 +135,15 @@ export default function SyncedPlayer({
       // storage unavailable, the choice just won't be remembered
     }
   }
+
+  const changeVolume = (level) => setVol({ level, muted: false })
+  const toggleMute = () =>
+    setVol((v) =>
+      v.muted ? { level: v.level === 0 ? 50 : v.level, muted: false } : { ...v, muted: true }
+    )
+
+  // Where the room is right now: the position the server reported, plus how long
+  // this device has held that update. Only this device's own clock is used.
   const targetPosition = useCallback(
     (state) =>
       state.isPlaying
@@ -132,6 +174,8 @@ export default function SyncedPlayer({
         setError('')
         setNeedsTap(false)
         eng.load(current, Math.max(0, target), state.isPlaying)
+        const v = volRef.current
+        if (v) eng.setVolume(v.level, v.muted)
         return
       }
 
@@ -149,6 +193,21 @@ export default function SyncedPlayer({
     },
     [targetPosition]
   )
+
+  // Remember the volume and apply it to whatever is playing now.
+  // This is declared before the effect below so the value is ready when a song loads.
+  useEffect(() => {
+    if (ios) return
+    volRef.current = vol
+    try {
+      localStorage.setItem(VOL_KEY, JSON.stringify(vol))
+    } catch {
+      // storage unavailable, the level just won't be remembered
+    }
+    const s = playbackRef.current?.song
+    const eng = s && makeEngine(s.provider, ytRef.current, audioRef.current)
+    eng?.setVolume(vol.level, vol.muted)
+  }, [vol, ios])
 
   useEffect(() => {
     playbackRef.current = playback
@@ -369,6 +428,12 @@ export default function SyncedPlayer({
                   </button>
                 )}
                 {playlistTools && <AddToPlaylist song={song} tools={playlistTools} />}
+                <VolumeControl
+                  vol={vol}
+                  ios={ios}
+                  onChange={changeVolume}
+                  onToggleMute={toggleMute}
+                />
               </div>
             </div>
           </div>
@@ -404,19 +469,19 @@ export default function SyncedPlayer({
             )}
           </p>
           <div className="flex gap-2">
-                        {onAutoplay && (
+            {onAutoplay && (
               <button
                 onClick={() => onAutoplay(!(playback.autoplay ?? true))}
                 disabled={!canControl}
                 aria-pressed={playback.autoplay ?? true}
                 title="When the queue runs out, play a recommended song"
                 className={`rounded-lg px-3 py-1.5 transition disabled:opacity-40 ${
-                  (playback.autoplay ?? true)
+                  playback.autoplay ?? true
                     ? 'bg-pulse/20 text-pulse'
                     : 'bg-night/60 text-fog hover:text-snow'
                 }`}
               >
-                Autoplay {(playback.autoplay ?? true) ? 'on' : 'off'}
+                Autoplay {playback.autoplay ?? true ? 'on' : 'off'}
               </button>
             )}
             <button

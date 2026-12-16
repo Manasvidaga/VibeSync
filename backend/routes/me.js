@@ -16,19 +16,22 @@ router.use(requireAuth)
 
 const MAX_FAVORITES = 500
 
-// Recently played, newest first, with back-to-back repeats collapsed
+// Recently played songs, newest first, each song shown once
 router.get('/history', async (req, res) => {
   try {
     const rows = await ListeningHistory.find({ userId: String(req.user._id) })
       .sort({ playedAt: -1 })
-      .limit(80)
+      .limit(200)
       .lean()
+    const seen = new Set()
     const out = []
     for (const r of rows) {
-      if (out.length && out[out.length - 1].key === r.key) continue
-      out.push({ key: r.key, song: r.song, playedAt: r.playedAt })
+      if (seen.has(r.key)) continue
+      seen.add(r.key)
+      out.push({ song: r.song, playedAt: r.playedAt })
+      if (out.length === 50) break
     }
-    res.json(out.slice(0, 40).map(({ song, playedAt }) => ({ song, playedAt })))
+    res.json(out)
   } catch (err) {
     console.error('History failed:', err.message)
     res.status(500).json({ error: 'Could not load history' })
@@ -279,6 +282,35 @@ router.delete('/rooms/:code', async (req, res) => {
   } catch (err) {
     console.error('Delete room failed:', err.message)
     res.status(500).json({ error: 'Could not remove the room' })
+  }
+})
+
+// Remove one song from the user's history (every time they played it)
+router.delete('/history/:provider/:songId', async (req, res) => {
+  const { provider, songId } = req.params
+  if (!['youtube', 'jamendo'].includes(provider) || songId.length > 100) {
+    return res.status(400).json({ error: 'Invalid song' })
+  }
+  try {
+    const result = await ListeningHistory.deleteMany({
+      userId: String(req.user._id),
+      key: `${provider}:${songId}`,
+    })
+    res.json({ ok: true, deleted: result.deletedCount })
+  } catch (err) {
+    console.error('Remove from history failed:', err.message)
+    res.status(500).json({ error: 'Could not remove the song' })
+  }
+})
+
+// Clear the user's entire history
+router.delete('/history', async (req, res) => {
+  try {
+    const result = await ListeningHistory.deleteMany({ userId: String(req.user._id) })
+    res.json({ ok: true, deleted: result.deletedCount })
+  } catch (err) {
+    console.error('Clear history failed:', err.message)
+    res.status(500).json({ error: 'Could not clear your history' })
   }
 })
 
