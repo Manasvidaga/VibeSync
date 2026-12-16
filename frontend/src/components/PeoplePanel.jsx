@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import Avatar from './Avatar'
+import { usePresence } from '../hooks/usePresence'
 
 const statusOf = (p, hostOnly) => {
   if (p.isHost) return { text: 'Host', tone: 'text-pulse' }
@@ -19,6 +20,8 @@ const smallBtn = 'rounded-lg bg-raised px-2.5 py-1 text-xs font-medium transitio
 export default function PeoplePanel({ participants, userId, isHost, controlMode, me, actions }) {
   const hostOnly = controlMode === 'host'
   const [removingId, setRemovingId] = useState(null)
+  const [myPresence, setMyPresence] = useState('online')
+  usePresence(setMyPresence, true)
 
   return (
     <section className="rounded-3xl border border-line bg-panel p-5">
@@ -84,7 +87,7 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
         {participants.map((p) => {
           const mine = p.userId === userId
           const status = statusOf(p, hostOnly)
-          const presence = PRESENCE[p.presence ?? 'online'] // TEMP: shows green until the server is connected
+          const presence = PRESENCE[mine ? myPresence : (p.presence ?? 'online')] // TEMP: others stay green until the server is connected
           return (
               <li key={p.userId} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-2 py-2">
               <div className="relative shrink-0">
