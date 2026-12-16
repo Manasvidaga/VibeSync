@@ -18,6 +18,7 @@ import {
 
 const rooms = new Map() // code -> live room state (in memory)
 const EMPTY_ROOM_GRACE_MS = 60_000
+const OFFLINE_GRACE_MS = 5_000 // long enough for most refreshes
 const MAX_QUEUE = 50
 const MAX_HISTORY = 20
 const REACTIONS = ['❤️', '🔥', '😂', '👏', '😍', '🎉']
@@ -92,7 +93,7 @@ const listParticipants = (s) => {
       isHost: u.isHost,
       granted: s.granted.has(userId),
       requested: false,
-      presence: 'offline',
+      presence: Date.now() - u.at < OFFLINE_GRACE_MS ? u.presence || 'online' : 'offline',
     })
   }
   return [...byUser.values()]
@@ -291,7 +292,16 @@ export function registerRoomSockets(io) {
     const user = state.members.get(socket.id)
     state.members.delete(socket.id)
     if (user && !hasUser(state, user.userId)) {
-      state.offline.set(user.userId, { name: user.name, isHost: user.isHost })
+      state.offline.set(user.userId, {
+        name: user.name,
+        isHost: user.isHost,
+        presence: user.presence,
+        at: Date.now(),
+      })
+      // Check again after the grace period. If they haven't come back, they'll show gray.
+      setTimeout(() => {
+        if (rooms.get(code) === state) sendParticipants(code, state)
+      }, OFFLINE_GRACE_MS + 100)
     }
 
     if (state.members.size === 0) {
