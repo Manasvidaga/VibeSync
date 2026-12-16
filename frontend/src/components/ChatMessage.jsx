@@ -15,7 +15,7 @@ export default function ChatMessage({
   first,
   userId,
   canDelete,
-  menuOpen,
+  menuKind, // null | 'react' | 'more' | 'both'
   flash,
   onMenu,
   onReply,
@@ -29,6 +29,8 @@ export default function ChatMessage({
   const failed = m.status === 'failed'
   const pending = sending || failed
   const myReaction = m.reactions?.find((r) => r.users.includes(userId))?.emoji
+  const showPill = !pending && (menuKind === 'react' || menuKind === 'both')
+  const showActions = !pending && (menuKind === 'more' || menuKind === 'both')
 
   const rowRef = useRef(null)
   const iconRef = useRef(null)
@@ -64,7 +66,7 @@ export default function ChatMessage({
       press.current = null
       drag.current = null
       navigator.vibrate?.(10)
-      onMenu(m.id)
+      onMenu(m.id, 'both')
     }, HOLD_MS)
   }
 
@@ -118,7 +120,7 @@ export default function ChatMessage({
         first ? 'mt-3' : 'mt-0.5'
       } ${flash ? 'bg-pulse/15' : ''} ${pending || (m.fresh && !mine) ? 'msg-in' : ''}`}
     >
-      {menuOpen && !pending && (
+      {showPill && (
         <ReactionPill
           mine={mine}
           current={myReaction}
@@ -153,28 +155,34 @@ export default function ChatMessage({
           {!mine &&
             (first ? <Avatar name={m.name} size={28} /> : <span className="w-7 shrink-0" />)}
 
-          <div className={`flex min-w-0 max-w-[78%] flex-col ${mine ? 'items-end' : 'items-start'}`}>
+          <div
+            className={`flex min-w-0 max-w-[78%] flex-col sm:max-w-[70%] ${
+              mine ? 'items-end' : 'items-start'
+            }`}
+          >
             {!mine && first && (
               <span className="mb-0.5 px-1 text-xs font-semibold text-fog">{m.name}</span>
             )}
 
             <div className="group relative max-w-full">
-              {/* Desktop only: a small toolbar when you hover the message */}
-              {!pending && (
+              {/* Laptop only: a small toolbar beside the message, never on top of the text */}
+              {!pending && !menuKind && (
                 <div
-                  className={`pointer-events-none absolute -top-3.5 z-10 flex gap-0.5 rounded-full border border-line bg-panel px-1 py-0.5 opacity-0 shadow-md transition focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 ${
-                    mine ? 'left-2' : 'right-2'
+                  className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 ${
+                    mine ? 'right-full pr-2' : 'left-full pl-2'
                   }`}
                 >
-                  <ToolBtn label="React" onClick={() => onMenu(m.id)}>
-                    <SmileIcon />
-                  </ToolBtn>
-                  <ToolBtn label="Reply" onClick={() => onReply(m)}>
-                    <ReplyIcon />
-                  </ToolBtn>
-                  <ToolBtn label="More" onClick={() => onMenu(m.id)}>
-                    <ChevronIcon />
-                  </ToolBtn>
+                  <div className="flex gap-0.5 rounded-full border border-line bg-panel p-0.5 shadow-md">
+                    <ToolBtn label="Reply" onClick={() => onReply(m)}>
+                      <ReplyIcon />
+                    </ToolBtn>
+                    <ToolBtn label="React" onClick={() => onMenu(m.id, 'react')}>
+                      <SmileIcon />
+                    </ToolBtn>
+                    <ToolBtn label="More" onClick={() => onMenu(m.id, 'more')}>
+                      <ChevronIcon />
+                    </ToolBtn>
+                  </div>
                 </div>
               )}
 
@@ -210,7 +218,11 @@ export default function ChatMessage({
             </div>
 
             {m.reactions?.length > 0 && (
-              <div className={`relative z-[1] -mt-1.5 flex flex-wrap gap-1 px-1 ${mine ? 'justify-end' : ''}`}>
+              <div
+                className={`relative z-[1] -mt-1.5 flex flex-wrap gap-1 px-1 ${
+                  mine ? 'justify-end' : ''
+                }`}
+              >
                 {m.reactions.map((r) => {
                   const iReacted = r.users.includes(userId)
                   return (
@@ -236,7 +248,10 @@ export default function ChatMessage({
             {failed && (
               <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-red-300">
                 <span>Not sent. {m.error}</span>
-                <button onClick={() => onRetry(m)} className="font-semibold underline underline-offset-2">
+                <button
+                  onClick={() => onRetry(m)}
+                  className="font-semibold underline underline-offset-2"
+                >
                   Retry
                 </button>
                 <button onClick={() => onDiscard(m)} className="underline underline-offset-2">
@@ -248,11 +263,12 @@ export default function ChatMessage({
         </div>
       </div>
 
-      {menuOpen && !pending && (
+      {showActions && (
         <ActionRow
           mine={mine}
           text={m.text}
           canDelete={canDelete}
+          compact={menuKind === 'more'}
           onReply={() => onReply(m)}
           onDelete={() => {
             onDelete?.(m.id)
@@ -271,7 +287,7 @@ function ToolBtn({ label, onClick, children }) {
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="grid h-7 w-7 place-items-center rounded-full text-fog transition hover:bg-raised hover:text-snow"
+      className="grid h-6 w-6 place-items-center rounded-full text-fog transition hover:bg-raised hover:text-snow"
     >
       {children}
     </button>
@@ -286,7 +302,7 @@ const svgProps = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
   'aria-hidden': true,
-  className: 'h-4 w-4',
+  className: 'h-3.5 w-3.5',
 }
 
 function ReplyIcon() {

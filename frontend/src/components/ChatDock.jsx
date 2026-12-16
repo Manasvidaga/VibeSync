@@ -57,6 +57,7 @@ export default function ChatDock({
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [menu, setMenu] = useState(null) // header Clear menu: null | 'options' | 'confirm'
+  const [menuKind, setMenuKind] = useState('both') // 'react' | 'more' | 'both'
   const [clearedAt, setClearedAt] = useState(() => readCleared(roomCode))
   const [alerts, setAlerts] = useState(alertsOn)
   const [dismissed, setDismissed] = useState(() => new Set())
@@ -168,11 +169,13 @@ export default function ChatDock({
     return () => document.removeEventListener('keydown', onKey)
   }, [open, onSeen, menuId, emojiOpen])
 
-  // Tapping anywhere outside the open message closes its menu
+  // Clicking anything except the open menu (or a button on its message) closes it
   useEffect(() => {
     if (!menuId) return
     const onDown = (e) => {
-      if (!document.getElementById(`msg-${menuId}`)?.contains(e.target)) setMenuId(null)
+      const row = document.getElementById(`msg-${menuId}`)
+      const keep = row?.contains(e.target) && e.target.closest?.('button, [data-msg-menu]')
+      if (!keep) setMenuId(null)
     }
     document.addEventListener('pointerdown', onDown)
     return () => document.removeEventListener('pointerdown', onDown)
@@ -223,7 +226,14 @@ export default function ChatDock({
     setMenu(null)
   }
 
-  const toggleMenu = (id) => setMenuId((cur) => (id === null || cur === id ? null : id))
+  const toggleMenu = (id, kind = 'both') => {
+    if (id === null || (menuId === id && menuKind === kind)) {
+      setMenuId(null)
+    } else {
+      setMenuId(id)
+      setMenuKind(kind)
+    }
+  }
 
   const startReply = (m) => {
     setReplyTo(m)
@@ -329,7 +339,7 @@ export default function ChatDock({
           id="chat-panel"
           aria-label="Room chat"
           style={{ '--kb': `${kb}px` }}
-          className="chat-open fixed inset-x-2 bottom-[calc(0.5rem+var(--kb))] top-16 z-40 flex flex-col overflow-hidden rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-96"
+          className="chat-open fixed inset-x-2 bottom-[calc(0.5rem+var(--kb))] top-16 z-40 flex flex-col overflow-hidden rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-[26rem]"
         >
           <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="font-display text-xl font-bold">Chat</h2>
@@ -481,7 +491,7 @@ export default function ChatDock({
                       first={first}
                       userId={userId}
                       canDelete={!m.status && (isHost || m.mine)}
-                      menuOpen={menuId === m.id}
+                      menuKind={menuId === m.id ? menuKind : null}
                       flash={flashId === m.id}
                       onMenu={toggleMenu}
                       onReply={startReply}

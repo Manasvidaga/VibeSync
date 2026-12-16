@@ -6,8 +6,8 @@ export function ReactionPill({ mine, current, onPick }) {
   const [more, setMore] = useState(false)
 
   return (
-    <div className={`msg-pop mb-1 flex flex-col gap-1 ${mine ? 'items-end' : 'items-start pl-9'}`}>
-      <div className="flex items-center gap-0.5 rounded-full border border-line bg-panel px-1.5 py-1 shadow-xl">
+    <div className={`msg-pop mb-1.5 flex flex-col gap-1 ${mine ? 'items-end' : 'items-start pl-9'}`}>
+       <div data-msg-menu className="flex items-center gap-0.5 rounded-full border border-line bg-panel px-1.5 py-1 shadow-xl">
         {QUICK.map((e) => (
           <button
             key={e}
@@ -34,7 +34,7 @@ export function ReactionPill({ mine, current, onPick }) {
       </div>
 
       {more && (
-        <div className="msg-pop grid max-h-40 w-full grid-cols-8 gap-0.5 overflow-y-auto rounded-2xl border border-line bg-panel p-2 shadow-xl">
+        <div data-msg-menu className="msg-pop grid max-h-40 w-full grid-cols-8 gap-0.5 overflow-y-auto rounded-2xl border border-line bg-panel p-2 shadow-xl">
           {EMOJIS.map((e) => (
             <button
               key={e}
@@ -51,11 +51,13 @@ export function ReactionPill({ mine, current, onPick }) {
   )
 }
 
-const actionBtn =
+const bigBtn =
   'rounded-lg border border-line bg-panel px-3 py-1.5 text-sm font-medium shadow-md transition hover:bg-raised'
+const segBtn = 'px-3 py-1.5 transition hover:bg-raised'
 
-// Reply, Copy and Delete under a message
-export function ActionRow({ mine, text, canDelete, onReply, onDelete }) {
+// Reply, Copy and Delete under a message.
+// compact = the small segmented bar used on laptops; otherwise big touch-friendly buttons.
+export function ActionRow({ mine, text, canDelete, compact = false, onReply, onDelete }) {
   const [confirm, setConfirm] = useState(false)
   const [copied, setCopied] = useState(false)
 
@@ -74,12 +76,40 @@ export function ActionRow({ mine, text, canDelete, onReply, onDelete }) {
     setTimeout(() => setConfirm(false), 3000)
   }
 
+  if (compact) {
+    return (
+      <div className={`msg-pop mt-1.5 flex ${mine ? 'justify-end' : 'justify-start pl-9'}`}>
+         <div data-msg-menu className="flex items-center divide-x divide-line overflow-hidden rounded-xl border border-line bg-panel text-xs font-medium shadow-lg">
+          <button onClick={onReply} className={segBtn}>
+            Reply
+          </button>
+          <button onClick={copy} className={segBtn}>
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+          {canDelete &&
+            (confirm ? (
+              <button
+                onClick={onDelete}
+                className="bg-red-500 px-3 py-1.5 font-semibold text-white transition hover:brightness-110"
+              >
+                Confirm delete
+              </button>
+            ) : (
+              <button onClick={askDelete} className={`${segBtn} hover:text-red-300`}>
+                Delete
+              </button>
+            ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className={`msg-pop mt-1 flex flex-wrap gap-1.5 ${mine ? 'justify-end' : 'justify-start pl-9'}`}>
-      <button onClick={onReply} className={actionBtn}>
+      <button onClick={onReply} className={bigBtn}>
         Reply
       </button>
-      <button onClick={copy} className={actionBtn}>
+      <button onClick={copy} className={bigBtn}>
         {copied ? 'Copied' : 'Copy'}
       </button>
       {canDelete &&
@@ -91,7 +121,7 @@ export function ActionRow({ mine, text, canDelete, onReply, onDelete }) {
             Tap again to delete
           </button>
         ) : (
-          <button onClick={askDelete} className={`${actionBtn} hover:text-red-300`}>
+          <button onClick={askDelete} className={`${bigBtn} hover:text-red-300`}>
             Delete
           </button>
         ))}
