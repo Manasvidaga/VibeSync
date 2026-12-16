@@ -44,6 +44,7 @@ function newState(room) {
     queue: [],
     history: [],
     members: new Map(),
+    offline: new Map(),
     banned: new Set(),
     granted: new Set(),
     requests: new Set(),
@@ -72,12 +73,26 @@ const listParticipants = (s) => {
   const byUser = new Map()
   for (const m of s.members.values()) {
     const prev = byUser.get(m.userId)
+    // With several tabs open, one focused tab is enough to be online
+    const online = m.presence === 'online' || prev?.presence === 'online'
     byUser.set(m.userId, {
       userId: m.userId,
       name: m.name,
       isHost: m.isHost || prev?.isHost || false,
       granted: s.granted.has(m.userId),
       requested: s.requests.has(m.userId),
+      presence: online ? 'online' : 'active',
+    })
+  }
+  for (const [userId, u] of s.offline) {
+    if (byUser.has(userId)) continue
+    byUser.set(userId, {
+      userId,
+      name: u.name,
+      isHost: u.isHost,
+      granted: s.granted.has(userId),
+      requested: false,
+      presence: 'offline',
     })
   }
   return [...byUser.values()]
@@ -275,6 +290,9 @@ export function registerRoomSockets(io) {
 
     const user = state.members.get(socket.id)
     state.members.delete(socket.id)
+    if (user && !hasUser(state, user.userId)) {
+      state.offline.set(user.userId, { name: user.name, isHost: user.isHost })
+    }
 
     if (state.members.size === 0) {
       state.cleanupTimer = setTimeout(() => {
@@ -347,10 +365,12 @@ export function registerRoomSockets(io) {
         socket.data.code = roomCode
         socket.join(roomCode)
 
+        state.offline.delete(uid)
         state.members.set(socket.id, {
           userId: uid,
           name: cleanName,
           isHost,
+          presence: 'online',
         })
 
         // Save the user's latest visit to this room
@@ -614,6 +634,11 @@ export function registerRoomSockets(io) {
           target.leave(code)
         }
       }
+      const gone = state.offline.get(targetId)
+      if (gone && !gone.isHost) {
+        removedName = gone.name
+        state.offline.delete(targetId)
+      }
 
       if (!removedName) return
 
@@ -846,6 +871,13 @@ export function registerRoomSockets(io) {
       })
 
       reply({ ok: true })
+    })
+    socket.on('presence:set', (value) => {
+      const { code, state, who } = context()
+      if (!who || !['online', 'active'].includes(value) || who.presence === value) return
+      if (rateLimited(socket, 'presenceTimes', 30, 10000)) return
+      who.presence = value
+      sendParticipants(code, state)
     })
 
     socket.on('disconnect', () => leaveRoom(socket))
