@@ -8,6 +8,12 @@ const statusOf = (p, hostOnly) => {
   return { text: 'Listening', tone: 'text-fog' }
 }
 
+const PRESENCE = {
+  online: { label: 'Online', dot: 'bg-emerald-500' },
+  active: { label: 'Active', dot: 'bg-amber-400' },
+  offline: { label: 'Offline', dot: 'bg-zinc-400' },
+}
+
 const smallBtn = 'rounded-lg bg-raised px-2.5 py-1 text-xs font-medium transition hover:bg-line'
 
 export default function PeoplePanel({ participants, userId, isHost, controlMode, me, actions }) {
@@ -18,7 +24,9 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
     <section className="rounded-3xl border border-line bg-panel p-5">
       <div className="mb-4 flex items-baseline justify-between">
         <h2 className="font-display text-xl font-bold">In the room</h2>
-        <span className="text-sm text-fog">{participants.length} listening</span>
+        <span className="text-sm text-fog">
+          {participants.filter((p) => p.presence !== 'offline').length} listening
+        </span>
       </div>
 
       {isHost && (
@@ -76,17 +84,29 @@ export default function PeoplePanel({ participants, userId, isHost, controlMode,
         {participants.map((p) => {
           const mine = p.userId === userId
           const status = statusOf(p, hostOnly)
+          const presence = PRESENCE[p.presence ?? 'online'] // TEMP: shows green until the server is connected
           return (
               <li key={p.userId} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl px-2 py-2">
+              <div className="relative shrink-0">
+              <div className={p.presence === 'offline' ? 'opacity-50' : ''}>
               <Avatar name={p.name} size={36} />
-                <div className="min-w-0 flex-1 basis-28">
-                <p className="truncate font-medium">
-                  {p.name}
-                  {mine && <span className="text-fog"> (you)</span>}
-                </p>
-                <p className={`text-xs ${status.tone}`}>{status.text}</p>
               </div>
-
+              {presence && (
+              <span
+               role="img"
+              aria-label={presence.label}
+              title={presence.label}
+              className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-panel ${presence.dot}`}
+              />
+              )}
+            </div>
+            <div className="min-w-0 flex-1 basis-28">
+            <p className="truncate font-medium">
+             {p.name}
+            {mine && <span className="text-fog"> (you)</span>}
+            </p>
+            <p className={`text-xs ${status.tone}`}>{status.text}</p>
+            </div>
               {isHost &&
                 !mine &&
                 (removingId === p.userId ? (
