@@ -179,11 +179,12 @@ export function MoreMenu({ mine, text, canEdit, canDelete, onEdit, onDelete }) {
   )
 }
 
-const bigBtn =
-  'flex items-center gap-1.5 rounded-lg border border-line bg-panel px-3 py-2 text-sm font-medium shadow-md transition hover:bg-raised'
+const actionBtn =
+  'flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl border border-line bg-panel px-1 py-2 text-xs font-medium shadow-md transition hover:bg-raised active:scale-95'
 
-// The row of buttons that appears under a message after a press and hold on a phone
-export function ActionRow({ mine, text, canEdit, canDelete, onReply, onEdit, onDelete }) {
+// The row of buttons that appears under a message after a press and hold on a phone.
+// Every button gets an equal share of one line, whether there are three or four.
+export function ActionRow({ text, canEdit, canDelete, onReply, onEdit, onDelete }) {
   const [copied, copy] = useCopy(text)
   const [confirm, setConfirm] = useState(false)
 
@@ -193,18 +194,18 @@ export function ActionRow({ mine, text, canEdit, canDelete, onReply, onEdit, onD
   }
 
   return (
-    <div data-msg-menu="row" className={`msg-pop mt-1 flex flex-wrap gap-1.5 ${mine ? 'justify-end' : 'justify-start pl-9'}`}>
-      <button onClick={onReply} className={bigBtn}>
+    <div data-msg-menu="row" className="msg-pop mt-1.5 grid auto-cols-fr grid-flow-col gap-1.5 px-1">
+      <button onClick={onReply} className={actionBtn}>
         <ReplyIcon />
         Reply
       </button>
       {canEdit && (
-        <button onClick={onEdit} className={bigBtn}>
+        <button onClick={onEdit} className={actionBtn}>
           <PenIcon />
           Edit
         </button>
       )}
-      <button onClick={copy} className={bigBtn}>
+      <button onClick={copy} className={actionBtn}>
         <CopyIcon />
         {copied ? 'Copied' : 'Copy'}
       </button>
@@ -212,13 +213,13 @@ export function ActionRow({ mine, text, canEdit, canDelete, onReply, onEdit, onD
         (confirm ? (
           <button
             onClick={onDelete}
-            className="flex items-center gap-1.5 rounded-lg bg-red-500 px-3 py-2 text-sm font-semibold text-white shadow-md transition hover:brightness-110"
+            className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-xl bg-red-500 px-1 py-2 text-xs font-semibold text-white shadow-md transition hover:brightness-110 active:scale-95"
           >
             <TrashIcon />
-            Tap again to delete
+            Confirm
           </button>
         ) : (
-          <button onClick={askDelete} className={`${bigBtn} hover:text-red-300`}>
+          <button onClick={askDelete} className={`${actionBtn} hover:text-red-300`}>
             <TrashIcon />
             Delete
           </button>
