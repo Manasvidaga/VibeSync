@@ -44,30 +44,36 @@ export default function ChatDock({
   messages = [],
   popups = [],
   typingNames = [],
+  participants = [],
+  chatOnline = [],
   userId,
   isHost,
   unread = 0,
   onSeen,
   onSend,
+  onEdit,
   onDelete,
   onClear,
   onReact,
   onTyping,
+  onPresence,
 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [menu, setMenu] = useState(null) // header Clear menu: null | 'options' | 'confirm'
-  const [menuKind, setMenuKind] = useState('both') // 'react' | 'more' | 'both'
   const [clearedAt, setClearedAt] = useState(() => readCleared(roomCode))
   const [alerts, setAlerts] = useState(alertsOn)
   const [dismissed, setDismissed] = useState(() => new Set())
   const [replyTo, setReplyTo] = useState(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
-  const [menuId, setMenuId] = useState(null) // message whose reactions and actions are open
+  const [menuId, setMenuId] = useState(null) // message whose menu is open
+  const [menuKind, setMenuKind] = useState('both') // 'react' | 'more' | 'both'
   const [flashId, setFlashId] = useState(null)
   const [pending, setPending] = useState([]) // messages still being sent, or that failed
   const [atBottom, setAtBottom] = useState(true)
   const [seenLen, setSeenLen] = useState(0)
+  const [peopleOpen, setPeopleOpen] = useState(false)
+  const [tabVisible, setTabVisible] = useState(() => !document.hidden)
   const [coarse] = useState(() => window.matchMedia('(pointer: coarse)').matches)
   const [hintSeen, setHintSeen] = useState(() => {
     try {
@@ -84,6 +90,36 @@ export default function ChatDock({
   const lastTyped = useRef(0)
   const stick = useRef(true) // true while the list is scrolled to the bottom
   const kb = useKeyboardInset(open)
+
+  // You count as online while the chat is open and this tab is in front of you
+  const online = open && tabVisible
+
+  useEffect(() => {
+    const onVis = () => setTabVisible(!document.hidden)
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [])
+
+  useEffect(() => {
+    onPresence?.(online)
+  }, [online, onPresence])
+
+  // Everyone in the room, plus people who chatted earlier and have since left
+  const onlineSet = new Set(chatOnline)
+  const members = participants.map((p) => ({
+    userId: p.userId,
+    name: p.name,
+    online: p.userId === userId ? online : onlineSet.has(p.userId),
+  }))
+  const known = new Set(members.map((p) => p.userId))
+  for (const m of messages) {
+    if (!known.has(m.userId)) {
+      known.add(m.userId)
+      members.push({ userId: m.userId, name: m.name, online: false })
+    }
+  }
+  members.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
+  const onlineCount = members.filter((p) => p.online).length
 
   // What to show: saved messages, plus the ones still on their way
   const arrived = new Set(messages.map((m) => m.clientId).filter(Boolean))
@@ -161,24 +197,31 @@ export default function ChatDock({
       if (e.key !== 'Escape') return
       if (menuId) return setMenuId(null)
       if (emojiOpen) return setEmojiOpen(false)
+      if (peopleOpen) return setPeopleOpen(false)
       onSeen?.()
       setMenu(null)
       setOpen(false)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onSeen, menuId, emojiOpen])
+  }, [open, onSeen, menuId, emojiOpen, peopleOpen])
 
-  // Clicking anything except the open menu (or a button on its message) closes it
+  // Clicking anywhere except the open popup itself closes it
   useEffect(() => {
     if (!menuId) return
+    const close = () => setMenuId(null)
     const onDown = (e) => {
       const row = document.getElementById(`msg-${menuId}`)
-      const keep = row?.contains(e.target) && e.target.closest?.('button, [data-msg-menu]')
-      if (!keep) setMenuId(null)
+      const menu = e.target.closest?.('[data-msg-menu]')
+      const emptySpace = menu === e.target && menu?.dataset.msgMenu === 'row'
+      if (!menu || !row?.contains(menu) || emptySpace) close()
     }
-    document.addEventListener('pointerdown', onDown)
-    return () => document.removeEventListener('pointerdown', onDown)
+    document.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('blur', close) // clicks on the YouTube player
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('blur', close)
+    }
   }, [menuId])
 
   const toggle = () => {
@@ -186,6 +229,7 @@ export default function ChatDock({
     setMenu(null)
     setMenuId(null)
     setEmojiOpen(false)
+    setPeopleOpen(false)
     onSeen?.()
   }
 
@@ -341,9 +385,36 @@ export default function ChatDock({
           style={{ '--kb': `${kb}px` }}
           className="chat-open fixed inset-x-2 bottom-[calc(0.5rem+var(--kb))] top-16 z-40 flex flex-col overflow-hidden rounded-3xl border border-line bg-panel shadow-2xl sm:inset-x-auto sm:bottom-24 sm:right-4 sm:top-auto sm:h-[34rem] sm:max-h-[calc(100dvh-8rem)] sm:w-[26rem]"
         >
-          <div className="flex items-center justify-between border-b border-line px-5 py-3">
-            <h2 className="font-display text-xl font-bold">Chat</h2>
-            <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-2.5">
+            <div className="min-w-0">
+              <h2 className="font-display text-xl font-bold leading-tight">Chat</h2>
+              <button
+                onClick={() => setPeopleOpen((v) => !v)}
+                aria-expanded={peopleOpen}
+                aria-label={`${onlineCount} online. Show who is online.`}
+                className="flex items-center gap-1.5 text-xs text-fog transition hover:text-snow"
+              >
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    onlineCount > 0 ? 'bg-emerald-500' : 'bg-fog/50'
+                  }`}
+                />
+                {onlineCount} online
+                <svg
+                  viewBox="0 0 24 24"
+                  className={`h-3 w-3 transition-transform ${peopleOpen ? 'rotate-180' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 onClick={toggleAlerts}
                 aria-pressed={alerts}
@@ -384,6 +455,33 @@ export default function ChatDock({
               </button>
             </div>
           </div>
+
+          {peopleOpen && (
+            <ul
+              aria-label="Who is online"
+              className="msg-pop max-h-40 overflow-y-auto border-b border-line bg-raised/40 px-4 py-1.5"
+            >
+              {members.map((p) => (
+                <li key={p.userId} className="flex items-center gap-3 py-1.5">
+                  <span className="relative">
+                    <Avatar name={p.name} size={28} />
+                    <span
+                      className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-panel ${
+                        p.online ? 'bg-emerald-500' : 'bg-fog/50'
+                      }`}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm">
+                    {p.name}
+                    {p.userId === userId && <span className="text-fog"> (you)</span>}
+                  </span>
+                  <span className={`text-xs ${p.online ? 'font-medium text-snow' : 'text-fog'}`}>
+                    {p.online ? 'Online' : 'Offline'}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
 
           {alerts && perm === 'default' && (
             <div className="flex flex-wrap items-center gap-2 border-b border-line bg-raised/50 px-5 py-2 text-sm">
@@ -490,12 +588,14 @@ export default function ChatDock({
                       mine={m.mine}
                       first={first}
                       userId={userId}
+                      canEdit={!m.status && m.mine && Boolean(onEdit)}
                       canDelete={!m.status && (isHost || m.mine)}
                       menuKind={menuId === m.id ? menuKind : null}
                       flash={flashId === m.id}
                       onMenu={toggleMenu}
                       onReply={startReply}
                       onReact={onReact}
+                      onEdit={onEdit}
                       onDelete={onDelete}
                       onJump={jumpTo}
                       onRetry={retry}

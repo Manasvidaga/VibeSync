@@ -181,6 +181,7 @@ const toClientMessage = (m) => ({
     ? { id: m.replyTo.messageId, name: m.replyTo.name, text: m.replyTo.text }
     : undefined,
   reactions: groupReactions(m.reactions),
+  editedAt: m.editedAt ? new Date(m.editedAt).getTime() : undefined,
   createdAt: new Date(m.createdAt).getTime(),
 })
 function rateLimited(socket, key, max, windowMs) {
@@ -279,6 +280,17 @@ export function registerRoomSockets(io) {
       participants: listParticipants(state),
     })
 
+      // Who has the chat open right now. A person can have several tabs; any open tab counts.
+  const chatOnlineIds = (state) => {
+    const ids = new Set()
+    for (const [sid, m] of state.members) {
+      if (io.sockets.sockets.get(sid)?.data.chatOpen) ids.add(m.userId)
+    }
+    return [...ids]
+  }
+  const sendChatPresence = (code, state) =>
+    io.to(code).emit('chat:presence', { online: chatOnlineIds(state) })
+
   function leaveRoom(socket) {
     const code = socket.data.code
     if (!code) return
@@ -317,6 +329,7 @@ export function registerRoomSockets(io) {
     }
 
     sendParticipants(code, state)
+    sendChatPresence(code, state)
   }
     // Called when a song ends or is skipped; starts a recommended song if the queue is empty
   const maybeAutoplay = (s) => {
@@ -353,6 +366,7 @@ export function registerRoomSockets(io) {
         if (!room) return ack?.({ error: 'Room not found' })
 
         leaveRoom(socket)
+        socket.data.chatOpen = false
 
         let state = rooms.get(roomCode)
         if (!state) {
@@ -408,6 +422,7 @@ export function registerRoomSockets(io) {
           ok: true,
           state: publicState(state),
           participants: listParticipants(state),
+          chatOnline: chatOnlineIds(state),
           messages: recent.reverse().map(toClientMessage),
         })
       } catch (err) {
@@ -856,6 +871,45 @@ export function registerRoomSockets(io) {
       const { code, who } = context()
       if (!who || rateLimited(socket, 'typingTimes', 10, 5000)) return
       socket.to(code).emit('chat:typing', { userId: who.userId, name: who.name })
+    })
+
+    // Tells the room whether this person has the chat open
+    socket.on('chat:presence', (payload) => {
+      const { code, state, who } = context()
+      if (!who || rateLimited(socket, 'presenceTimes', 20, 10000)) return
+      const open = payload?.open === true
+      if (socket.data.chatOpen === open) return
+      socket.data.chatOpen = open
+      sendChatPresence(code, state)
+    })
+
+    // Edit your own message
+    socket.on('chat:edit', async (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {}
+      const { id, text } = payload || {}
+      const { code, who } = context()
+      if (!who) return reply({ error: 'not_in_room' })
+
+      const clean = typeof text === 'string' ? text.trim().slice(0, 500) : ''
+      if (!clean || typeof id !== 'string' || !mongoose.isValidObjectId(id)) {
+        return reply({ error: 'invalid' })
+      }
+      if (rateLimited(socket, 'editTimes', 10, 10000)) return reply({ error: 'slow_down' })
+
+      try {
+        const editedAt = new Date()
+        const doc = await Message.findOneAndUpdate(
+          { _id: id, roomCode: code, userId: who.userId }, // only the author can edit
+          { $set: { text: clean, editedAt } },
+          { returnDocument: 'after' }
+        ).lean()
+        if (!doc) return reply({ error: 'not_found' })
+        io.to(code).emit('chat:edited', { id, text: clean, editedAt: editedAt.getTime() })
+        reply({ ok: true })
+      } catch (err) {
+        console.error('Editing a message failed:', err.message)
+        reply({ error: 'failed' })
+      }
     })
 
     // ---------- reactions ----------

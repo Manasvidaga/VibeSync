@@ -11,6 +11,7 @@ const messageSchema = new mongoose.Schema(
     userId: { type: String, required: true },
     name: { type: String, required: true },
     text: { type: String, required: true, maxlength: 500 },
+    editedAt: Date,
     replyTo: { messageId: String, name: String, text: String },
     reactions: { type: [reactionSchema], default: [] },
   },

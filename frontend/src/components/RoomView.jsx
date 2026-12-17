@@ -56,6 +56,8 @@ export default function RoomView({ roomCode }) {
     unread,
     popups,
     typingNames,
+    chatOnline,
+    setChatPresence,
     clearUnread,
     getLatency,
     actions,
@@ -353,6 +355,10 @@ export default function RoomView({ roomCode }) {
       <ReactionLayer reactions={reactions} />
 
       <ChatDock
+        participants={participants}
+        chatOnline={chatOnline}
+        onPresence={setChatPresence}
+        onEdit={actions.editMessage}
         roomCode={roomCode}
         messages={messages}
         popups={popups}

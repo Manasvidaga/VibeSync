@@ -1,7 +1,7 @@
-import { useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Avatar from './Avatar'
 import Linkify from './Linkify'
-import { ActionRow, ReactionPill } from './MessageMenu'
+import { ActionRow, MoreMenu, ReactionPill } from './MessageMenu'
 
 const timeOf = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -14,12 +14,14 @@ export default function ChatMessage({
   mine,
   first,
   userId,
+  canEdit,
   canDelete,
   menuKind, // null | 'react' | 'more' | 'both'
   flash,
   onMenu,
   onReply,
   onReact,
+  onEdit,
   onDelete,
   onJump,
   onRetry,
@@ -29,14 +31,58 @@ export default function ChatMessage({
   const failed = m.status === 'failed'
   const pending = sending || failed
   const myReaction = m.reactions?.find((r) => r.users.includes(userId))?.emoji
-  const showPill = !pending && (menuKind === 'react' || menuKind === 'both')
-  const showActions = !pending && (menuKind === 'more' || menuKind === 'both')
+
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState('')
+
+  const showPill = !pending && !editing && (menuKind === 'react' || menuKind === 'both')
+  const showActions = !pending && !editing && (menuKind === 'more' || menuKind === 'both')
 
   const rowRef = useRef(null)
   const iconRef = useRef(null)
+  const menuRef = useRef(null)
+  const taRef = useRef(null)
   const drag = useRef(null)
   const press = useRef(null)
   const lastType = useRef('mouse')
+
+  // Put the cursor at the end when editing starts
+  useEffect(() => {
+    if (!editing) return
+    const el = taRef.current
+    el?.focus()
+    el?.setSelectionRange(el.value.length, el.value.length)
+  }, [editing])
+
+  // Make sure a freshly opened menu isn't hidden below the edge of the list
+  useEffect(() => {
+    if (showActions) menuRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [showActions])
+
+  const startEdit = () => {
+    setDraft(m.text)
+    setEditError('')
+    setEditing(true)
+    onMenu(null)
+  }
+
+  const cancelEdit = () => {
+    setEditing(false)
+    setEditError('')
+  }
+
+  const saveEdit = async () => {
+    const value = draft.trim()
+    if (!value || saving) return
+    if (value === m.text) return cancelEdit()
+    setSaving(true)
+    const res = await onEdit?.(m.id, value)
+    setSaving(false)
+    if (res?.ok) return cancelEdit()
+    setEditError(res?.error === 'slow_down' ? 'Slow down a little.' : "We couldn't save that. Try again.")
+  }
 
   // Move the message and the reply arrow directly, without re-rendering, for a smooth 60fps swipe
   const paint = (px, animate) => {
@@ -59,7 +105,7 @@ export default function ChatMessage({
 
   const onPointerDown = (e) => {
     lastType.current = e.pointerType
-    if (e.pointerType === 'mouse' || pending) return
+    if (e.pointerType === 'mouse' || pending || editing) return
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false, armed: false }
     cancelPress()
     press.current = setTimeout(() => {
@@ -138,7 +184,7 @@ export default function ChatMessage({
           aria-hidden="true"
           className="pointer-events-none absolute bottom-0 left-1 top-0 my-auto grid h-8 w-8 place-items-center rounded-full bg-raised text-fog opacity-0"
         >
-          <ReplyIcon />
+          <ReplyGlyph />
         </span>
 
         <div
@@ -166,7 +212,7 @@ export default function ChatMessage({
 
             <div className="group relative max-w-full">
               {/* Laptop only: a small toolbar beside the message, never on top of the text */}
-              {!pending && !menuKind && (
+              {!pending && !editing && !menuKind && (
                 <div
                   className={`pointer-events-none absolute top-1/2 z-10 -translate-y-1/2 opacity-0 transition-opacity duration-150 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 ${
                     mine ? 'right-full pr-2' : 'left-full pl-2'
@@ -174,7 +220,7 @@ export default function ChatMessage({
                 >
                   <div className="flex gap-0.5 rounded-full border border-line bg-panel p-0.5 shadow-md">
                     <ToolBtn label="Reply" onClick={() => onReply(m)}>
-                      <ReplyIcon />
+                      <ReplyGlyph />
                     </ToolBtn>
                     <ToolBtn label="React" onClick={() => onMenu(m.id, 'react')}>
                       <SmileIcon />
@@ -186,35 +232,80 @@ export default function ChatMessage({
                 </div>
               )}
 
-              <div
-                className={`msg-bubble break-words rounded-2xl px-3 py-1.5 text-sm ${tail} ${
-                  mine ? 'bg-pulse text-night' : 'bg-raised text-snow'
-                } ${sending ? 'opacity-70' : ''} ${failed ? 'ring-1 ring-red-400/70' : ''}`}
-              >
-                {m.replyTo && (
-                  <button
-                    type="button"
-                    onClick={() => onJump(m.replyTo.id)}
-                    className={`mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1 text-left text-xs ${
-                      mine ? 'border-night/50 bg-night/15' : 'border-pulse bg-night/40'
-                    }`}
-                  >
-                    <span className="block font-semibold">{m.replyTo.name}</span>
-                    <span className="line-clamp-2 break-words opacity-80">{m.replyTo.text}</span>
-                  </button>
-                )}
+              {editing ? (
+                <div className="w-[min(18rem,68vw)] rounded-2xl border border-pulse bg-night/40 p-2">
+                  <textarea
+                    ref={taRef}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault()
+                        saveEdit()
+                      } else if (e.key === 'Escape') {
+                        e.stopPropagation()
+                        cancelEdit()
+                      }
+                    }}
+                    rows={2}
+                    maxLength={500}
+                    aria-label="Edit message"
+                    className="w-full resize-none rounded-lg bg-transparent px-1.5 py-1 text-base text-snow outline-none sm:text-sm"
+                  />
+                  <div className="mt-1 flex items-center justify-end gap-1.5">
+                    {editError && <span className="mr-auto text-xs text-red-300">{editError}</span>}
+                    <button
+                      type="button"
+                      onClick={cancelEdit}
+                      className="rounded-lg px-2.5 py-1 text-xs text-fog transition hover:text-snow"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={saveEdit}
+                      disabled={saving || !draft.trim()}
+                      className="rounded-lg bg-pulse px-3 py-1 text-xs font-semibold text-night transition hover:brightness-110 disabled:opacity-50"
+                    >
+                      {saving ? 'Saving…' : 'Save'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  className={`msg-bubble break-words rounded-2xl px-3 py-1.5 text-sm ${tail} ${
+                    mine ? 'bg-pulse text-night' : 'bg-raised text-snow'
+                  } ${sending ? 'opacity-70' : ''} ${failed ? 'ring-1 ring-red-400/70' : ''}`}
+                >
+                  {m.replyTo && (
+                    <button
+                      type="button"
+                      onClick={() => onJump(m.replyTo.id)}
+                      className={`mb-1 block w-full rounded-lg border-l-4 px-2.5 py-1 text-left text-xs ${
+                        mine ? 'border-night/50 bg-night/15' : 'border-pulse bg-night/40'
+                      }`}
+                    >
+                      <span className="block font-semibold">{m.replyTo.name}</span>
+                      <span className="line-clamp-2 break-words opacity-80">{m.replyTo.text}</span>
+                    </button>
+                  )}
 
-                <p className="leading-snug">
-                  <Linkify text={m.text} />
-                  <span
-                    className={`ml-2 inline-block translate-y-[3px] text-[10px] ${
-                      mine ? 'text-night/70' : 'text-fog'
-                    }`}
-                  >
-                    {sending ? 'Sending…' : failed ? '' : timeOf(m.createdAt)}
-                  </span>
-                </p>
-              </div>
+                  <p className="leading-snug">
+                    <Linkify text={m.text} />
+                    <span
+                      className={`ml-2 inline-block translate-y-[3px] text-[10px] ${
+                        mine ? 'text-night/70' : 'text-fog'
+                      }`}
+                    >
+                      {sending
+                        ? 'Sending…'
+                        : failed
+                          ? ''
+                          : `${m.editedAt ? 'edited ' : ''}${timeOf(m.createdAt)}`}
+                    </span>
+                  </p>
+                </div>
+              )}
             </div>
 
             {m.reactions?.length > 0 && (
@@ -264,17 +355,34 @@ export default function ChatMessage({
       </div>
 
       {showActions && (
-        <ActionRow
-          mine={mine}
-          text={m.text}
-          canDelete={canDelete}
-          compact={menuKind === 'more'}
-          onReply={() => onReply(m)}
-          onDelete={() => {
-            onDelete?.(m.id)
-            onMenu(null)
-          }}
-        />
+        <div ref={menuRef}>
+          {menuKind === 'more' ? (
+            <MoreMenu
+              mine={mine}
+              text={m.text}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onEdit={startEdit}
+              onDelete={() => {
+                onDelete?.(m.id)
+                onMenu(null)
+              }}
+            />
+          ) : (
+            <ActionRow
+              mine={mine}
+              text={m.text}
+              canEdit={canEdit}
+              canDelete={canDelete}
+              onReply={() => onReply(m)}
+              onEdit={startEdit}
+              onDelete={() => {
+                onDelete?.(m.id)
+                onMenu(null)
+              }}
+            />
+          )}
+        </div>
       )}
     </div>
   )
@@ -305,7 +413,7 @@ const svgProps = {
   className: 'h-3.5 w-3.5',
 }
 
-function ReplyIcon() {
+function ReplyGlyph() {
   return (
     <svg {...svgProps}>
       <path d="M9 14L4 9l5-5M4 9h10a6 6 0 0 1 6 6v3" />

@@ -36,8 +36,10 @@ export function useRoomSync({ code, userId }) {
   const [unread, setUnread] = useState(0)
   const [popups, setPopups] = useState([])
   const [typing, setTyping] = useState({}) // userId -> name
+  const [chatOnline, setChatOnline] = useState([]) // userIds that have the chat open
   const latencyRef = useRef(0.1)
   const joinRef = useRef(null)
+  const chatOpenRef = useRef(false)
 
   useEffect(() => {
     let cancelled = false
@@ -54,6 +56,9 @@ export function useRoomSync({ code, userId }) {
               setPlayback(stamp(res.state))
               setParticipants(res.participants)
               setMessages(res.messages ?? [])
+              setChatOnline(res.chatOnline ?? [])
+              // after a reconnect, tell the room again that our chat is open
+              if (chatOpenRef.current) socket.emit('chat:presence', { open: true })
             }
           }
           resolve(res)
@@ -117,6 +122,8 @@ export function useRoomSync({ code, userId }) {
       }
     }
     const onDeleted = ({ id }) => setMessages((list) => list.filter((m) => m.id !== id))
+    const onEdited = ({ id, text, editedAt }) =>
+      setMessages((list) => list.map((m) => (m.id === id ? { ...m, text, editedAt } : m)))
     const onMsgReactions = ({ id, reactions: r }) =>
       setMessages((list) => list.map((m) => (m.id === id ? { ...m, reactions: r } : m)))
     const onCleared = () => {
@@ -124,6 +131,7 @@ export function useRoomSync({ code, userId }) {
       setUnread(0)
       setPopups([])
     }
+    const onChatPresence = ({ online }) => setChatOnline(Array.isArray(online) ? online : [])
     const onTyping = ({ userId: uid, name }) => {
       if (!uid || uid === userId) return
       setTyping((t) => ({ ...t, [uid]: name }))
@@ -155,8 +163,10 @@ export function useRoomSync({ code, userId }) {
     socket.on('room:notice', onNotice)
     socket.on('chat:message', onMessage)
     socket.on('chat:deleted', onDeleted)
+    socket.on('chat:edited', onEdited)
     socket.on('chat:reactions', onMsgReactions)
     socket.on('chat:cleared', onCleared)
+    socket.on('chat:presence', onChatPresence)
     socket.on('chat:typing', onTyping)
     socket.on('reaction', onReaction)
     socket.on('room:kicked', onKicked)
@@ -175,8 +185,10 @@ export function useRoomSync({ code, userId }) {
       socket.off('room:notice', onNotice)
       socket.off('chat:message', onMessage)
       socket.off('chat:deleted', onDeleted)
+      socket.off('chat:edited', onEdited)
       socket.off('chat:reactions', onMsgReactions)
       socket.off('chat:cleared', onCleared)
+      socket.off('chat:presence', onChatPresence)
       socket.off('chat:typing', onTyping)
       socket.off('reaction', onReaction)
       socket.off('room:kicked', onKicked)
@@ -184,42 +196,17 @@ export function useRoomSync({ code, userId }) {
       socket.disconnect()
     }
   }, [code, userId])
-  // Tell the server whether this tab is being used (online) or not (active)
-  useEffect(() => {
-    if (!connected) return
-    let timer
 
-    const report = () => {
-      if (!socket.connected) return
-      const using = document.visibilityState === 'visible' && document.hasFocus()
-      socket.emit('presence:set', using ? 'online' : 'active')
-    }
-
-    const onChange = () => {
-      clearTimeout(timer)
-      if (document.hidden) return report() // switched tabs: report immediately
-      timer = setTimeout(report, 250) // focus can bounce, e.g. clicking the YouTube player
-    }
-
-    report()
-    // Backup for focus changes the browser doesn't tell us about. The server ignores repeats.
-    const interval = setInterval(report, 2000)
-    window.addEventListener('focus', onChange)
-    window.addEventListener('blur', onChange)
-    document.addEventListener('visibilitychange', onChange)
-
-    return () => {
-      clearTimeout(timer)
-      clearInterval(interval)
-      window.removeEventListener('focus', onChange)
-      window.removeEventListener('blur', onChange)
-      document.removeEventListener('visibilitychange', onChange)
-    }
-  }, [connected, participants]) // participants changes when we join, so we report right after joining
   const getLatency = useCallback(() => latencyRef.current, [])
   const clearUnread = useCallback(() => {
     setUnread(0)
     setPopups([])
+  }, [])
+
+  // Called by the chat panel whenever it opens or closes
+  const setChatPresence = useCallback((open) => {
+    chatOpenRef.current = open
+    socket.emit('chat:presence', { open })
   }, [])
 
   // Send with an acknowledgement; rejoin and retry once if the server lost us
@@ -254,6 +241,7 @@ export function useRoomSync({ code, userId }) {
     ended: (playId) => socket.emit('playback:ended', { playId }),
     sendMessage: (payload) =>
       send('chat:send', typeof payload === 'string' ? { text: payload } : payload),
+    editMessage: (id, text) => send('chat:edit', { id, text }),
     reactToMessage: (id, emoji) => send('chat:react', { id, emoji }),
     typing: () => socket.emit('chat:typing', {}),
     sendReaction: (emoji) => send('reaction:send', { emoji }),
@@ -282,8 +270,10 @@ export function useRoomSync({ code, userId }) {
     reactions,
     unread,
     popups,
+    chatOnline,
     typingNames: Object.values(typing),
     clearUnread,
+    setChatPresence,
     getLatency,
     actions,
   }
