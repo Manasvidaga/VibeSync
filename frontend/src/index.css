@@ -300,13 +300,16 @@ button {
   }
 }
 
-/* ---------- Emoji-only messages: big, animated, no bubble ---------- */
+/* ---------- Emoji-only messages: big, animated once, replay on click ---------- */
 .emo-row {
   display: inline-flex;
   align-items: flex-end;
   gap: 4px;
-  animation: emo-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  cursor: pointer;
   transform-origin: bottom center;
+}
+.emo-row.emo-once {
+  animation: emo-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) 1 forwards;
 }
 .emo-wrap {
   position: relative;
@@ -339,7 +342,7 @@ button {
 }
 
 /* Heart: a steady double beat */
-.emo-heartbeat { animation: emo-beat 1.3s ease-in-out infinite; }
+.emo-heartbeat { animation: emo-beat 1.3s ease-in-out 1 forwards; }
 @keyframes emo-beat {
   0%, 100% { transform: scale(1); }
   14% { transform: scale(1.26); }
@@ -349,7 +352,7 @@ button {
 }
 
 /* Laughing: shakes and bounces */
-.emo-laugh { animation: emo-laugh 0.9s ease-in-out infinite; }
+.emo-laugh { animation: emo-laugh 0.9s ease-in-out 1 forwards; }
 @keyframes emo-laugh {
   0%, 100% { transform: translateY(0) rotate(0); }
   15% { transform: translateY(-9%) rotate(-10deg); }
@@ -360,7 +363,7 @@ button {
 }
 
 /* Heart eyes: swoons and pulses */
-.emo-love { animation: emo-love 1.6s ease-in-out infinite; }
+.emo-love { animation: emo-love 1.6s ease-in-out 1 forwards; }
 @keyframes emo-love {
   0%, 100% { transform: scale(1) rotate(0); }
   25% { transform: scale(1.18) rotate(-7deg); }
@@ -369,7 +372,7 @@ button {
 }
 
 /* Fire: flickers from the bottom */
-.emo-flame { transform-origin: 50% 90%; animation: emo-flame 0.8s ease-in-out infinite alternate; }
+.emo-flame { transform-origin: 50% 90%; animation: emo-flame 0.8s ease-in-out 1 forwards; }
 @keyframes emo-flame {
   0% { transform: scale(1, 1) skewX(0); filter: brightness(1); }
   25% { transform: scale(1.06, 1.14) skewX(-4deg); filter: brightness(1.15); }
@@ -379,7 +382,7 @@ button {
 }
 
 /* Party popper: celebrates, with confetti bursting out */
-.emo-party { animation: emo-party 1.8s ease-in-out infinite; }
+.emo-party { animation: emo-party 1.8s ease-in-out 1 forwards; }
 @keyframes emo-party {
   0%, 100% { transform: rotate(0) scale(1); }
   10% { transform: rotate(-14deg) scale(1.18); }
@@ -401,7 +404,9 @@ button {
   border-radius: 2px;
   background: var(--c);
   opacity: 0;
-  animation: emo-confetti 1.8s ease-out infinite;
+}
+.emo-confetti i.emo-once {
+  animation: emo-confetti 1.8s ease-out 1 forwards;
 }
 @keyframes emo-confetti {
   0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(0.4); }
@@ -410,7 +415,7 @@ button {
 }
 
 /* Music: the emoji sways while little notes float up */
-.emo-notes { animation: emo-sway 1.6s ease-in-out infinite; }
+.emo-notes { animation: emo-sway 1.6s ease-in-out 1 forwards; }
 @keyframes emo-sway {
   0%, 100% { transform: rotate(-6deg) translateY(0); }
   50% { transform: rotate(6deg) translateY(-6%); }
@@ -427,7 +432,9 @@ button {
   font-size: 0.42em;
   opacity: 0;
   color: var(--color-pulse);
-  animation: emo-note 2.2s ease-out infinite;
+}
+.emo-floaters i.emo-once {
+  animation: emo-note 2.2s ease-out 1 forwards;
 }
 @keyframes emo-note {
   0% { opacity: 0; transform: translateY(0) rotate(-8deg); }
@@ -436,7 +443,7 @@ button {
 }
 
 /* Everything else: a gentle bob so it still feels alive */
-.emo-bob { animation: emo-bob 1.8s ease-in-out infinite; }
+.emo-bob { animation: emo-bob 1.8s ease-in-out 1 forwards; }
 @keyframes emo-bob {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-6%) scale(1.06); }
@@ -445,5 +452,6 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   .emo-row,
-  .emo { animation: none; }
+  .emo,
+  .emo-once { animation: none; }
 }
