@@ -300,24 +300,150 @@ button {
   }
 }
 
-/* The More menu drops in softly */
-@keyframes menu-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.94) translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+/* ---------- Emoji-only messages: big, animated, no bubble ---------- */
+.emo-row {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 4px;
+  animation: emo-pop 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transform-origin: bottom center;
+}
+.emo-wrap {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+}
+.emo {
+  display: block;
+  transform-origin: center;
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+.emo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.emo-img-ready {
+  opacity: 1;
 }
 
-.menu-pop {
-  animation: menu-pop 0.14s ease-out;
+@keyframes emo-pop {
+  0% { opacity: 0; transform: scale(0.2) translateY(12px); }
+  100% { opacity: 1; transform: none; }
 }
+
+/* Heart: a steady double beat */
+.emo-heartbeat { animation: emo-beat 1.3s ease-in-out infinite; }
+@keyframes emo-beat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.26); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.2); }
+  70% { transform: scale(1); }
+}
+
+/* Laughing: shakes and bounces */
+.emo-laugh { animation: emo-laugh 0.9s ease-in-out infinite; }
+@keyframes emo-laugh {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  15% { transform: translateY(-9%) rotate(-10deg); }
+  30% { transform: translateY(0) rotate(8deg); }
+  45% { transform: translateY(-7%) rotate(-8deg); }
+  60% { transform: translateY(0) rotate(6deg); }
+  75% { transform: translateY(-3%) rotate(-3deg); }
+}
+
+/* Heart eyes: swoons and pulses */
+.emo-love { animation: emo-love 1.6s ease-in-out infinite; }
+@keyframes emo-love {
+  0%, 100% { transform: scale(1) rotate(0); }
+  25% { transform: scale(1.18) rotate(-7deg); }
+  50% { transform: scale(1.05) rotate(0); }
+  75% { transform: scale(1.18) rotate(7deg); }
+}
+
+/* Fire: flickers from the bottom */
+.emo-flame { transform-origin: 50% 90%; animation: emo-flame 0.8s ease-in-out infinite alternate; }
+@keyframes emo-flame {
+  0% { transform: scale(1, 1) skewX(0); filter: brightness(1); }
+  25% { transform: scale(1.06, 1.14) skewX(-4deg); filter: brightness(1.15); }
+  50% { transform: scale(0.97, 1.05) skewX(3deg); filter: brightness(0.95); }
+  75% { transform: scale(1.05, 1.18) skewX(-2deg); filter: brightness(1.2); }
+  100% { transform: scale(0.98, 1.02) skewX(4deg); filter: brightness(1); }
+}
+
+/* Party popper: celebrates, with confetti bursting out */
+.emo-party { animation: emo-party 1.8s ease-in-out infinite; }
+@keyframes emo-party {
+  0%, 100% { transform: rotate(0) scale(1); }
+  10% { transform: rotate(-14deg) scale(1.18); }
+  22% { transform: rotate(8deg) scale(1.05); }
+  34% { transform: rotate(0) scale(1); }
+}
+.emo-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.emo-confetti i {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 7px;
+  height: 11px;
+  margin: -5px 0 0 -3px;
+  border-radius: 2px;
+  background: var(--c);
+  opacity: 0;
+  animation: emo-confetti 1.8s ease-out infinite;
+}
+@keyframes emo-confetti {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0) scale(0.4); }
+  45% { opacity: 1; }
+  80%, 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)) scale(1); }
+}
+
+/* Music: the emoji sways while little notes float up */
+.emo-notes { animation: emo-sway 1.6s ease-in-out infinite; }
+@keyframes emo-sway {
+  0%, 100% { transform: rotate(-6deg) translateY(0); }
+  50% { transform: rotate(6deg) translateY(-6%); }
+}
+.emo-floaters {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.emo-floaters i {
+  position: absolute;
+  bottom: 55%;
+  font-style: normal;
+  font-size: 0.42em;
+  opacity: 0;
+  color: var(--color-pulse);
+  animation: emo-note 2.2s ease-out infinite;
+}
+@keyframes emo-note {
+  0% { opacity: 0; transform: translateY(0) rotate(-8deg); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-120%) translateX(10px) rotate(14deg); }
+}
+
+/* Everything else: a gentle bob so it still feels alive */
+.emo-bob { animation: emo-bob 1.8s ease-in-out infinite; }
+@keyframes emo-bob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6%) scale(1.06); }
+}
+.emo-still { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .menu-pop {
-    animation: none;
-  }
+  .emo-row,
+  .emo { animation: none; }
 }

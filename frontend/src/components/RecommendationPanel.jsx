@@ -2,12 +2,14 @@ import { useState } from 'react'
 
 const CATS = [
   ['all', 'All picks'],
-  ['same_artist', 'Same artist'],
+  ['genre', 'Your genres'],
   ['similar_artist', 'Similar artists'],
-  ['mood', 'Similar mood'],
-  ['genre', 'Similar genre'],
+  ['familiar', 'Back for more'],
+  ['crowd', 'Listeners like you'],
+  ['context', 'Like this song'],
+  ['discover', 'Discover'],
   ['popular', 'Popular'],
-  ['room', 'For your room'],
+  ['same_artist', 'This artist'],
 ]
 const LABEL = Object.fromEntries(CATS)
 
@@ -38,7 +40,7 @@ export default function RecommendationPanel({
 
   const present = new Set(items.map((i) => i.category))
   const active = filter === 'all' || present.has(filter) ? filter : 'all'
-  const shown = active === 'all' ? items.slice(0, 12) : items.filter((i) => i.category === active)
+  const shown = active === 'all' ? items.slice(0, 18) : items.filter((i) => i.category === active)
 
   const add = async (item) => {
     setBusyKey(item.key)
@@ -49,15 +51,13 @@ export default function RecommendationPanel({
     setNotes((n) => ({ ...n, [item.key]: ERRORS[res?.error] || "Couldn't add that one." }))
   }
 
-  const basisText = basis?.artist
-    ? [
-        `Based on ${basis.artist}`,
-        basis.mood ? `a ${basis.mood} mood` : null,
-        basis.genres?.length ? basis.genres.join(' and ') : null,
-      ]
-        .filter(Boolean)
-        .join(', ')
-    : 'Based on what your room listens to'
+  const basisText = basis?.genres?.length
+    ? `Based on your taste${basis.personal ? '' : ' so far'}: ${basis.genres.join(' and ')}${
+        basis.artist ? `, and what's playing from ${basis.artist}` : ''
+      }`
+    : basis?.artist
+      ? `Based on ${basis.artist} for now`
+      : 'Play a few songs and these picks get more personal'
 
   const subtitle = open
     ? status === 'loading' && items.length === 0
@@ -138,6 +138,12 @@ export default function RecommendationPanel({
               {status === 'error' && (
                 <p className="mb-3 text-sm text-red-300">We couldn't load suggestions. Try Refresh.</p>
               )}
+              {basis && basis.personal === false && (
+                <p className="mb-3 text-sm text-fog">
+                  Still learning your taste. Play, like and skip songs, and these picks will get
+                  more personal.
+                </p>
+              )}
               {status === 'slow' && (
                 <p className="mb-3 text-sm text-amber-300">Easy there. Try again in a few seconds.</p>
               )}
@@ -178,6 +184,7 @@ export default function RecommendationPanel({
                       <div className="min-w-0">
                         <p className="line-clamp-2 font-medium">{item.title}</p>
                         <p className="truncate text-sm text-fog">{item.artist}</p>
+                        {item.why && <p className="truncate text-xs text-fog/80">{item.why}</p>}
                       </div>
 
                       <div className="mt-auto flex items-center gap-2">

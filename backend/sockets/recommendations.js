@@ -1,5 +1,5 @@
-
-import { recommend } from '../lib/music/engine.js'
+import { pickForRoom, recommend } from '../lib/music/engine.js'
+import { learnQueue, learnVote } from '../lib/music/learn.js'
 import { identify } from '../lib/music/identify.js'
 import { trackKey } from '../lib/music/parse.js'
 import { attachMatches, resolveTrack } from '../lib/music/resolve.js'
@@ -56,6 +56,13 @@ export function registerRecSockets({
       if (!result.enabled) {
         return reply({ enabled: false, items: [] })
       }
+      if (result.items.length < 6) {
+        console.warn(
+          'recs: only',
+          result.items.length,
+          'items. Check the "Deezer ..." warnings above: Deezer may be blocked or rate-limited.'
+        )
+      }
 
       console.log(
         'recs:',
@@ -106,7 +113,7 @@ export function registerRecSockets({
         who.userId,
         rec
       )
-
+      if (voted) learnVote(who.userId, rec)
       rec.votes = votes
 
       io.to(code).emit('rec:votes', {
@@ -179,6 +186,7 @@ export function registerRecSockets({
       }
 
       recordRoomAdd(code, song)
+      learnQueue(who.userId, song)
 
       io.to(code).emit(
         'playback:state',
@@ -201,56 +209,43 @@ export function registerRecSockets({
   })
 }
 
-// When the queue runs out, pick the best-ranked recommendation and start it for the room
-export async function autoplayNext({
-  io,
-  code,
-  state,
-  enqueue,
-  recordPlays,
-  publicState,
-}) {
-  if (
-    state.autoplaying ||
-    !state.autoplay ||
-    state.members.size === 0
-  ) return
-
+// When the queue runs out, pick a song that suits the people in the room and start it
+export async function autoplayNext({ io, code, state, enqueue, recordPlays, publicState }) {
+  if (state.autoplaying || !state.autoplay || state.members.size === 0) return
   state.autoplaying = true
   const startedAt = state.playId
   let started = false
 
   try {
-    const result = await recommend({
+    // Everyone in the room gets a say, and the person whose turn it is gets a little more
+    const userIds = [...new Set([...state.members.values()].map((m) => m.userId))]
+    state.autoTurn = (state.autoTurn || 0) + 1
+    const turnUserId = userIds[state.autoTurn % userIds.length]
+
+    const result = await pickForRoom({
       roomCode: code,
-      userId: '',
+      userIds,
+      turnUserId,
       current: state.song,
       queue: state.queue,
       history: state.history,
     })
-
     if (!result.enabled || result.items.length === 0) return
 
     const items = await attachMatches(result.items.slice(0, 8), 3)
-
-    // A little variety: shuffle the best three, keep the rest in score order
-    const top = items.slice(0, 3).sort(() => Math.random() - 0.5)
-    const order = [...top, ...items.slice(3)]
+    // Mostly the best picks, with a little variety
+    const best = items.slice(0, 3).sort(() => Math.random() - 0.5)
+    const order = [...best, ...items.slice(3)]
 
     for (const item of order.slice(0, 5)) {
-      const match = await resolveTrack(item)
-
+      const match = await resolveTrack(item) // cached lookups are free
       if (!match.videoId) {
         if (match.failed === 'budget') break
         continue
       }
 
       // Someone may have queued or started something while we were thinking
-      if (
-        state.playId !== startedAt ||
-        !state.ended ||
-        state.queue.length > 0
-      ) return
+      if (state.playId !== startedAt || !state.ended || state.queue.length > 0) return
 
       const song = {
         id: match.videoId,
@@ -258,21 +253,14 @@ export async function autoplayNext({
         videoId: match.videoId,
         title: item.title,
         artist: item.artist,
-        known: { artist: item.artist, track: item.title },
         artwork: match.thumb,
+        known: { artist: item.artist, track: item.title },
       }
-
       const before = state.playId
-
       enqueue(state, song, { name: 'Autoplay' })
-
       io.to(code).emit('playback:state', publicState(state))
       io.to(code).emit('room:notice', `Autoplay: ${item.title}`)
-
-      if (state.playId !== before) {
-        recordPlays(state)
-      }
-
+      if (state.playId !== before) recordPlays(state)
       started = true
       return
     }
@@ -280,17 +268,8 @@ export async function autoplayNext({
     console.error('Autoplay failed:', err.message)
   } finally {
     state.autoplaying = false
-
-    if (
-      !started &&
-      state.ended &&
-      state.queue.length === 0 &&
-      state.playId === startedAt
-    ) {
-      io.to(code).emit(
-        'room:notice',
-        "Autoplay couldn't find a song to play next"
-      )
+    if (!started && state.ended && state.queue.length === 0 && state.playId === startedAt) {
+      io.to(code).emit('room:notice', "Autoplay couldn't find a song to play next")
     }
   }
 }

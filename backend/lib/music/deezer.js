@@ -1,7 +1,7 @@
 import { norm } from './parse.js'
 
 const BASE = 'https://api.deezer.com'
-const TTL = 6 * 60 * 60 * 1000
+const TTL = 24 * 60 * 60 * 1000
 const cache = new Map()
 
 export const musicDataEnabled = () => true
@@ -23,20 +23,43 @@ async function throttle() {
   }
 }
 
-// Never throws: returns null when Deezer is unavailable
-async function get(path, params = {}) {
+// Never throws: returns null when Deezer is unavailable.
+// Failures are logged (at most once every 30s per kind) so a blocked or rate-limited
+// Deezer shows up in the server log instead of silently producing empty suggestions.
+const warned = new Map()
+function warn(kind, detail) {
+  const last = warned.get(kind) || 0
+  if (Date.now() - last < 30000) return
+  warned.set(kind, Date.now())
+  console.warn(`Deezer ${kind}: ${detail}`)
+}
+
+async function get(path, params = {}, attempt = 0) {
   const url = `${BASE}${path}?${new URLSearchParams(params)}`
   const hit = cache.get(url)
   if (hit && Date.now() - hit.at < TTL) return hit.data
   try {
     await throttle()
     const res = await fetch(url, { signal: AbortSignal.timeout(6000) })
+    if (!res.ok) {
+      warn('http', `${res.status} for ${path}`)
+      return null
+    }
     const data = await res.json()
-    if (data.error) return null
+    if (data.error) {
+      // code 4 = quota exceeded: wait a moment and try once more
+      if (data.error.code === 4 && attempt < 1) {
+        await new Promise((r) => setTimeout(r, 1200))
+        return get(path, params, attempt + 1)
+      }
+      warn('api-error', `${data.error.type || ''} ${data.error.message || ''} for ${path}`)
+      return null
+    }
     cache.set(url, { at: Date.now(), data })
-    if (cache.size > 800) cache.delete(cache.keys().next().value)
+    if (cache.size > 2000) cache.delete(cache.keys().next().value)
     return data
-  } catch {
+  } catch (err) {
+    warn('network', `${err.message} for ${path}`)
     return null
   }
 }
@@ -115,4 +138,26 @@ export async function moodTracks(mood, genreName = '', limit = 20) {
   if (!playlist) return []
   const d = await get(`/playlist/${playlist.id}/tracks`, { limit })
   return list(d?.data).map((t) => asTrack(t)).filter(usable)
+}
+
+// Artists inside a genre, so we can suggest people the listener hasn't met yet
+export async function genreArtists(genreId, limit = 20) {
+  if (!(genreId > 0)) return []
+  let d = await get(`/genre/${genreId}/artists`)
+  if (!list(d?.data).length) d = await get(`/chart/${genreId}/artists`, { limit })
+  return list(d?.data)
+    .slice(0, limit)
+    .filter((a) => a.id && a.name)
+    .map((a) => ({ id: a.id, name: a.name }))
+}
+
+// What's popular right now, used for people we know nothing about yet
+export async function globalChart(limit = 30) {
+  const d = await get('/chart/0/tracks', { limit })
+  return list(d?.data).map((t) => asTrack(t)).filter(usable)
+}
+
+// Songs from a genre's chart, as a safety net when we have few other candidates
+export async function genreChart(genreId, limit = 25) {
+  return genreTopTracks(genreId, limit)
 }

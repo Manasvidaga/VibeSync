@@ -1,4 +1,5 @@
 import express from 'express'
+import { learnSearch } from '../lib/music/learn.js'
 
 const router = express.Router()
 
@@ -16,7 +17,7 @@ const decode = (s = '') =>
 router.get('/youtube', async (req, res) => {
   const q = (req.query.q || '').trim().toLowerCase()
   if (!q) return res.json([])
-
+  learnSearch(String(req.user._id), q)
   if (!process.env.YOUTUBE_API_KEY) {
     return res.status(500).json({ error: 'YOUTUBE_API_KEY is missing in .env' })
   }

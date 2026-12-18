@@ -5,21 +5,15 @@ const memo = new Map() // "provider:id" -> { promise, at, matched }
 const MAX = 500
 const RETRY_MS = 5 * 60 * 1000
 
+const EMPTY = { artistId: null, bpm: 0, duration: 0, genre: null, genres: [] }
+
 const fallback = (song) => {
   // Songs we picked ourselves already carry the exact artist and title from Deezer
   if (song.known?.artist && song.known?.track) {
-    return {
-      artist: song.known.artist,
-      track: song.known.track,
-      artistId: null,
-      bpm: 0,
-      genre: null,
-      matched: true,
-      via: 'known',
-    }
+    return { ...EMPTY, artist: song.known.artist, track: song.known.track, matched: true, via: 'known' }
   }
   const p = parseSong(song)
-  return { artist: p.artist, track: p.track, artistId: null, bpm: 0, genre: null, matched: false }
+  return { ...EMPTY, artist: p.artist, track: p.track, matched: false }
 }
 
 const nameWords = (s) => norm(s).split(' ').filter((w) => w.length >= 4)
@@ -29,15 +23,7 @@ async function fromCredits(song, parsed, names) {
   for (const name of names) {
     const a = await findArtist(name, 20000)
     if (a) {
-      return {
-        artist: a.name,
-        track: parsed.track,
-        artistId: a.id,
-        bpm: 0,
-        genre: null,
-        matched: true,
-        via: 'credits',
-      }
+      return { ...EMPTY, artist: a.name, track: parsed.track, artistId: a.id, matched: true, via: 'credits' }
     }
   }
   return fallback(song)
@@ -97,14 +83,20 @@ async function work(song) {
   )
   const who = people.find((a) => mentioned(a.name)) || people[0]
   if (!who) return fromCredits(song, parsed, names)
-  const genre = album?.genres?.data?.[0]
+
+  const genres = (album?.genres?.data || [])
+    .filter((g) => g?.id > 0)
+    .slice(0, 3)
+    .map((g) => ({ id: g.id, name: g.name }))
 
   return {
     artist: who.name,
     track: best.t.title_short || best.t.title,
     artistId: who.id,
     bpm: Number(track?.bpm) || 0,
-    genre: genre && genre.id > 0 ? { id: genre.id, name: genre.name } : null,
+    duration: Number(track?.duration) || 0,
+    genre: genres[0] ?? null,
+    genres,
     matched: true,
     via: 'track',
   }
@@ -116,7 +108,7 @@ export function identify(song) {
   const hit = memo.get(id)
   if (hit && (hit.matched || Date.now() - hit.at < RETRY_MS)) return hit.promise
 
-  const entry = { at: Date.now(), matched: false, promise: null }
+  const entry = { at: Date.now(), matched: false, value: null, promise: null }
   entry.promise = work(song)
     .catch((err) => {
       console.error('identify failed:', err.message)
@@ -124,6 +116,7 @@ export function identify(song) {
     })
     .then((r) => {
       entry.matched = r.matched
+      entry.value = r
       console.log(
         r.matched
           ? `identify: ${JSON.stringify(song.title)} -> ${r.artist} (via ${r.via})`
@@ -134,4 +127,9 @@ export function identify(song) {
   memo.set(id, entry)
   if (memo.size > MAX) memo.delete(memo.keys().next().value)
   return entry.promise
+}
+
+// What we already know about a song, with no network calls at all
+export function peek(song) {
+  return memo.get(`${song.provider}:${song.id}`)?.value ?? fallback(song)
 }

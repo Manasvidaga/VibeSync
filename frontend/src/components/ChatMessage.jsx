@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import AnimatedEmoji from './AnimatedEmoji'
 import Avatar from './Avatar'
 import Linkify from './Linkify'
+import { emojiOnly } from '../lib/emojiOnly'
 import { ActionRow, MoreMenu, ReactionPill } from './MessageMenu'
+
 
 const timeOf = (ms) =>
   new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -37,6 +40,9 @@ export default function ChatMessage({
   const [saving, setSaving] = useState(false)
   const [editError, setEditError] = useState('')
 
+  // A message that is only one to three emoji is shown big and animated, with no bubble.
+  // (Replies keep their bubble so the quoted message still has somewhere to sit.)
+  const bigEmoji = !m.replyTo ? emojiOnly(m.text) : null
   const showPill = !pending && !editing && (menuKind === 'react' || menuKind === 'both')
   const showActions = !pending && !editing && (menuKind === 'more' || menuKind === 'both')
 
@@ -270,6 +276,21 @@ export default function ChatMessage({
                       {saving ? 'Saving…' : 'Save'}
                     </button>
                   </div>
+                </div>
+              ) : bigEmoji ? (
+                <div
+                  className={`msg-bubble flex flex-col px-1 pt-1 ${mine ? 'items-end' : 'items-start'} ${
+                    sending ? 'opacity-70' : ''
+                  } ${failed ? 'rounded-2xl ring-1 ring-red-400/70' : ''}`}
+                >
+                  <AnimatedEmoji emojis={bigEmoji} label={m.text} />
+                  <span className="mt-0.5 px-1 text-[10px] text-fog">
+                    {sending
+                      ? 'Sending…'
+                      : failed
+                        ? ''
+                        : `${m.editedAt ? 'edited ' : ''}${timeOf(m.createdAt)}`}
+                  </span>
                 </div>
               ) : (
                 <div

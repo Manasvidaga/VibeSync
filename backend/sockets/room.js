@@ -6,6 +6,7 @@ import Message from '../models/Message.js'
 import User from '../models/User.js'
 import ListeningHistory from '../models/ListeningHistory.js'
 import RoomVisit from '../models/RoomVisit.js'
+import { learnListen, learnQueue } from '../lib/music/learn.js'
 import { cleanSong, songKey } from '../lib/songs.js'
 import { verifyToken } from '../lib/auth.js'
 import { autoplayNext, registerRecSockets } from './recommendations.js'
@@ -39,6 +40,10 @@ function newState(room) {
     repeat: 'off', // 'off' | 'one' | 'all'
     autoplay: true, // when the queue runs out, play a recommended song
     autoplaying: false, // true while a pick is being made
+    listenMs: 0, // how long the current song has really been playing
+    listenSince: null,
+    finishedPlayId: -1, // the last song we've already told the learning code about
+    autoTurn: 0, // whose taste autoplay uses next
     isPlaying: false,
     position: 0,
     updatedAt: Date.now(),
@@ -115,6 +120,8 @@ function startSong(s, song, addedBy) {
   s.isPlaying = true
   s.ended = false
   s.updatedAt = Date.now()
+  s.listenMs = 0
+  s.listenSince = Date.now()
 }
 
 function pushHistory(s) {
@@ -123,8 +130,32 @@ function pushHistory(s) {
   if (s.history.length > MAX_HISTORY) s.history.shift()
 }
 
+// ---------- listening time, so we can learn what people like ----------
+function pauseListening(s) {
+  if (s.listenSince) {
+    s.listenMs += Date.now() - s.listenSince
+    s.listenSince = null
+  }
+}
+
+function resumeListening(s) {
+  if (!s.listenSince) s.listenSince = Date.now()
+}
+
+// The current song is ending (finished, skipped or replaced): tell the learning code who listened and for how long
+function finishSong(s, reason, actorId = null) {
+  if (!s.song || s.finishedPlayId === s.playId) return
+  s.finishedPlayId = s.playId
+  pauseListening(s)
+  const users = [...new Set([...s.members.values()].map((m) => m.userId))]
+  if (users.length === 0) return
+  learnListen({ users, song: s.song, seconds: s.listenMs / 1000, reason, actorId })
+}
+
 // Move on after a song ends (auto = true) or is skipped (auto = false)
-function advance(s, auto = false) {
+function advance(s, auto = false, actorId = null) {
+  finishSong(s, auto ? 'ended' : 'skipped', actorId)
+
   // Repeat one: replay the same song when it ends (skipping still moves on)
   if (auto && s.repeat === 'one' && s.song) {
     startSong(s, s.song, s.addedBy)
@@ -153,6 +184,9 @@ function previous(s) {
     s.isPlaying = true
     s.ended = false
     s.updatedAt = Date.now()
+    s.finishedPlayId = -1 // restarting a song is a new listen of it
+    s.listenMs = 0
+    s.listenSince = Date.now()
     return
   }
   const prev = s.history.pop()
@@ -450,13 +484,13 @@ export function registerRoomSockets(io) {
         if (state.playId !== before) recordPlays(state)
       }
 
-    // Play now
+    // "Play now": replaces the current song immediately
     socket.on(
       'playback:setSong',
       control((s, { song }, who) => {
         const clean = cleanSong(song)
         if (!clean) return false
-
+        finishSong(s, 'skipped', who.userId)
         pushHistory(s)
         startSong(s, clean, who.name)
       })
@@ -466,8 +500,12 @@ export function registerRoomSockets(io) {
       'playback:play',
       control((s) => {
         if (s.isPlaying || !s.song) return false
-
+        if (s.ended) {
+          s.finishedPlayId = -1 // playing a finished song again is a new listen
+          s.listenMs = 0
+        }
         s.isPlaying = true
+        resumeListening(s)
         s.ended = false
         s.updatedAt = Date.now()
       })
@@ -476,10 +514,8 @@ export function registerRoomSockets(io) {
     socket.on(
       'playback:pause',
       control((s, { position }) => {
-        s.position = Number.isFinite(position)
-          ? Math.max(0, position)
-          : currentPosition(s)
-
+        pauseListening(s)
+        s.position = Number.isFinite(position) ? Math.max(0, position) : currentPosition(s)
         s.isPlaying = false
         s.updatedAt = Date.now()
       })
@@ -495,11 +531,11 @@ export function registerRoomSockets(io) {
       })
     )
 
-        socket.on(
+    socket.on(
       'playback:next',
-      control((s) => {
+      control((s, _payload, who) => {
         if (!s.song) return false
-        advance(s)
+        advance(s, false, who.userId)
         maybeAutoplay(s)
       })
     )
@@ -552,6 +588,7 @@ export function registerRoomSockets(io) {
           addedBy: who.name,
         })
         recordRoomAdd(s.code, clean)
+        learnQueue(who.userId, clean)
       }, 'anyone')
     )
         socket.on(
@@ -572,6 +609,7 @@ export function registerRoomSockets(io) {
           if (s.queue.length >= MAX_QUEUE) break
           s.queue.push({ qid: randomUUID(), song: clean, addedBy: who.name })
           recordRoomAdd(s.code, clean)
+          learnQueue(who.userId, clean)
           changed = true
         }
         if (!changed) return false

@@ -10,6 +10,9 @@ import { cleanSong, songKey } from '../lib/songs.js'
 import Message from '../models/Message.js'
 import RoomSignal from '../models/RoomSignal.js'
 import { closeRoomLive } from '../lib/roomRegistry.js'
+import TasteProfile from '../models/TasteProfile.js'
+import { learnLike } from '../lib/music/learn.js'
+import { top, vector } from '../lib/music/profile.js'
 
 const router = express.Router()
 router.use(requireAuth)
@@ -62,6 +65,7 @@ router.post('/favorites', async (req, res) => {
       return res.status(400).json({ error: 'Your favourites list is full' })
     }
     await Favorite.updateOne({ userId, key }, { $setOnInsert: { song } }, { upsert: true })
+    if (!already) learnLike(userId, song, true)
     res.status(201).json({ ok: true })
   } catch (err) {
     if (err.code === 11000) return res.status(201).json({ ok: true }) // added twice at once
@@ -73,7 +77,8 @@ router.post('/favorites', async (req, res) => {
 router.delete('/favorites/:provider/:id', async (req, res) => {
   try {
     const key = `${req.params.provider}:${req.params.id}`
-    await Favorite.deleteOne({ userId: String(req.user._id), key })
+    const removed = await Favorite.findOneAndDelete({ userId: String(req.user._id), key }).lean()
+    if (removed) learnLike(String(req.user._id), removed.song, false)
     res.json({ ok: true })
   } catch (err) {
     console.error('Remove favourite failed:', err.message)
@@ -311,6 +316,22 @@ router.delete('/history', async (req, res) => {
   } catch (err) {
     console.error('Clear history failed:', err.message)
     res.status(500).json({ error: 'Could not clear your history' })
+  }
+})
+
+// What the recommender has learned about this person
+router.get('/taste', async (req, res) => {
+  try {
+    const prof = await TasteProfile.findOne({ userId: String(req.user._id) }).lean()
+    const view = (vec) => top(vec, 8).map((e) => ({ name: e.name, score: Math.round(e.score * 100) }))
+    res.json({
+      events: prof?.events ?? 0,
+      genres: view(vector(prof?.genres)),
+      artists: view(vector(prof?.artists)),
+    })
+  } catch (err) {
+    console.error('Taste failed:', err.message)
+    res.status(500).json({ error: 'Could not load your taste profile' })
   }
 })
 
