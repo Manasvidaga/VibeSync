@@ -88,7 +88,7 @@ export default function AddToPlaylist({
         aria-label="Add to a playlist"
         className={
           compact
-            ? 'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-night/60 text-fog transition hover:text-snow sm:h-auto sm:w-auto sm:place-items-stretch sm:whitespace-nowrap sm:rounded-lg sm:bg-raised sm:px-3 sm:py-1.5 sm:text-sm sm:font-medium sm:text-snow sm:hover:bg-line'
+            ? 'flex h-9 w-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-night/60 text-fog transition hover:text-snow sm:h-11 sm:w-auto sm:px-4 sm:text-sm sm:font-medium'
             : 'w-full whitespace-nowrap rounded-lg bg-raised px-2 py-2 text-[13px] font-medium transition hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm'
         }
       >
