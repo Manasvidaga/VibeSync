@@ -22,6 +22,12 @@ const ERRORS = {
   timeout: 'That took too long. Try again.',
 }
 
+// After adding a song, take the person back up to the player
+function scrollToPlayer() {
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' })
+}
+
 export default function RecommendationPanel({
   open,
   onToggle,
@@ -47,7 +53,11 @@ export default function RecommendationPanel({
     setNotes((n) => ({ ...n, [item.key]: '' }))
     const res = await onAdd(item.key)
     setBusyKey(null)
-    if (res?.ok) return setQueued((s) => new Set(s).add(item.key))
+    if (res?.ok) {
+      setQueued((s) => new Set(s).add(item.key))
+      scrollToPlayer()
+      return
+    }
     setNotes((n) => ({ ...n, [item.key]: ERRORS[res?.error] || "Couldn't add that one." }))
   }
 
