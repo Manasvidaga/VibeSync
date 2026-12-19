@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { input } from '../lib/ui'
 
-export default function AddToPlaylist({ song, tools, className = '', mobileLeft = false }) {
+export default function AddToPlaylist({
+  song,
+  tools,
+  className = '',
+  mobileLeft = false,
+  big = false,
+}) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [msg, setMsg] = useState('')
@@ -51,7 +57,12 @@ export default function AddToPlaylist({ song, tools, className = '', mobileLeft 
     finish(res.error ?? `Saved to a new playlist, ${name.trim()}`)
   }
 
-  const menuSide = mobileLeft ? 'max-sm:left-0 max-sm:right-auto sm:right-0' : 'right-0'
+  // Where the menu opens so it can't slide off the screen
+  const menuSide = big
+    ? 'max-sm:left-1/2 max-sm:-translate-x-1/2 sm:left-0'
+    : mobileLeft
+      ? 'max-sm:left-0 max-sm:right-auto sm:right-0'
+      : 'right-0'
 
   return (
     <div ref={boxRef} className={`relative ${className}`}>
@@ -59,7 +70,11 @@ export default function AddToPlaylist({ song, tools, className = '', mobileLeft 
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="Add to a playlist"
-        className="w-full whitespace-nowrap rounded-lg bg-raised px-2 py-2 text-[13px] font-medium transition hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm"
+        className={`whitespace-nowrap font-medium transition ${
+          big
+            ? 'h-11 w-full rounded-full bg-night/60 px-4 text-sm text-snow hover:bg-night sm:w-auto'
+            : 'w-full rounded-lg bg-raised px-2 py-2 text-[13px] hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm'
+        }`}
       >
         + Playlist
       </button>
