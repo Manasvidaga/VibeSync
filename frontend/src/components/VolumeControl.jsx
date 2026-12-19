@@ -46,7 +46,7 @@ export default function VolumeControl({ vol, ios, onChange, onToggleMute }) {
   }, [open])
 
   return (
-    <div ref={ref} className="relative h-11 w-11 shrink-0">
+    <div ref={ref} className="relative h-9 w-9 shrink-0 sm:h-11 sm:w-11">
       {!open ? (
         <button
           type="button"
@@ -54,12 +54,12 @@ export default function VolumeControl({ vol, ios, onChange, onToggleMute }) {
           aria-expanded={false}
           aria-label="Volume"
           title="Volume"
-          className="grid h-11 w-11 touch-manipulation place-items-center rounded-full bg-night/60 text-fog transition hover:text-snow"
+          className="grid h-9 w-9 touch-manipulation place-items-center rounded-full bg-night/60 text-fog transition hover:text-snow sm:h-11 sm:w-11"
         >
           <Icon level={ios ? 100 : level} />
         </button>
       ) : (
-        <div className="msg-pop absolute right-0 top-0 z-20 flex h-11 w-[min(14rem,calc(100vw-4.5rem))] items-center gap-2 rounded-full border border-line bg-panel pl-4 pr-1 shadow-lg">
+        <div className="msg-pop absolute -top-1 right-0 z-20 flex h-11 sm:top-0 w-[min(14rem,calc(100vw-4.5rem))] items-center gap-2 rounded-full border border-line bg-panel pl-4 pr-1 shadow-lg">
           {ios ? (
             <p className="min-w-0 flex-1 text-[11px] leading-tight text-fog">
               Use your phone or iPad's volume buttons

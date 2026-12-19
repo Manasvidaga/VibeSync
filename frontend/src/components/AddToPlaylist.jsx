@@ -1,12 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import { input } from '../lib/ui'
 
+// An "add to list" icon, used instead of the words on small screens
+function ListPlusIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-5 w-5"
+      aria-hidden="true"
+    >
+      <path d="M3 6h12M3 12h8M3 18h8" />
+      <path d="M17 14v6M14 17h6" />
+    </svg>
+  )
+}
+
+// compact: on phones show just an icon (so it fits in a row of round buttons); on larger screens show "+ Playlist"
 export default function AddToPlaylist({
   song,
   tools,
   className = '',
   mobileLeft = false,
-  big = false,
+  compact = false,
 }) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
@@ -57,12 +77,7 @@ export default function AddToPlaylist({
     finish(res.error ?? `Saved to a new playlist, ${name.trim()}`)
   }
 
-  // Where the menu opens so it can't slide off the screen
-  const menuSide = big
-    ? 'max-sm:left-1/2 max-sm:-translate-x-1/2 sm:left-0'
-    : mobileLeft
-      ? 'max-sm:left-0 max-sm:right-auto sm:right-0'
-      : 'right-0'
+  const menuSide = mobileLeft ? 'max-sm:left-0 max-sm:right-auto sm:right-0' : 'right-0'
 
   return (
     <div ref={boxRef} className={`relative ${className}`}>
@@ -70,13 +85,23 @@ export default function AddToPlaylist({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         title="Add to a playlist"
-        className={`whitespace-nowrap font-medium transition ${
-          big
-            ? 'h-11 w-full rounded-full bg-night/60 px-4 text-sm text-snow hover:bg-night sm:w-auto'
-            : 'w-full rounded-lg bg-raised px-2 py-2 text-[13px] hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm'
-        }`}
+        aria-label="Add to a playlist"
+        className={
+          compact
+            ? 'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-night/60 text-fog transition hover:text-snow sm:h-auto sm:w-auto sm:place-items-stretch sm:whitespace-nowrap sm:rounded-lg sm:bg-raised sm:px-3 sm:py-1.5 sm:text-sm sm:font-medium sm:text-snow sm:hover:bg-line'
+            : 'w-full whitespace-nowrap rounded-lg bg-raised px-2 py-2 text-[13px] font-medium transition hover:bg-line sm:w-auto sm:px-3 sm:py-1.5 sm:text-sm'
+        }
       >
-        + Playlist
+        {compact ? (
+          <>
+            <span className="sm:hidden">
+              <ListPlusIcon />
+            </span>
+            <span className="hidden sm:inline">+ Playlist</span>
+          </>
+        ) : (
+          '+ Playlist'
+        )}
       </button>
 
       {open && (

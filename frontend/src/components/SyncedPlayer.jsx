@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import AddToPlaylist from './AddToPlaylist'
 import Avatar from './Avatar'
+import VolumeControl from './VolumeControl'
 import YouTubePlayer from './YouTubePlayer'
 
 const DRIFT = 1.2 // seconds of drift we tolerate before jumping back in line
@@ -300,11 +301,8 @@ export default function SyncedPlayer({
   const isYouTube = provider === 'youtube'
   const expanded = isYouTube && showVideo
   const repeat = playback.repeat ?? 'off'
-  const autoplayOn = playback.autoplay ?? true
   const roundBtn =
-    'grid h-11 w-11 place-items-center rounded-full bg-night/60 text-snow transition hover:bg-night disabled:opacity-40'
-  const chip =
-    'whitespace-nowrap rounded-lg px-2 py-2 text-center text-[13px] transition sm:px-3 sm:py-1.5 sm:text-sm'
+      'grid h-9 w-9 shrink-0 place-items-center rounded-full bg-night/60 text-snow transition hover:bg-night disabled:opacity-40 sm:h-11 sm:w-11'
 
   return (
     <section className="relative isolate rounded-3xl border border-line bg-panel">
@@ -319,7 +317,7 @@ export default function SyncedPlayer({
         </div>
       )}
 
-      <div className="p-5 sm:p-7">
+      <div className="p-4 sm:p-7">
         {needsTap && !error && (
           <button
             onClick={() => apply(true)}
@@ -375,80 +373,67 @@ export default function SyncedPlayer({
               <p className="mt-1 truncate text-fog">{song.artist}</p>
             </div>
 
-            <div className="space-y-4">
-              {/* Row 1: playback. Spread across the width on a phone, grouped on the left on a laptop. */}
-              <div className="flex items-center justify-between gap-2 sm:justify-start sm:gap-3">
-                <button
-                  onClick={onPrev}
-                  disabled={!canControl}
-                  aria-label="Previous song"
-                  className={roundBtn}
-                >
-                  <PrevIcon />
-                </button>
-                <button
-                  onClick={() => (playback.isPlaying ? onPause() : onPlay())}
-                  disabled={!canControl}
-                  aria-label={playback.isPlaying ? 'Pause' : 'Play'}
-                  className="grid h-14 w-14 place-items-center rounded-full bg-pulse text-night shadow-lg shadow-pulse/30 transition hover:brightness-110 active:scale-95 disabled:opacity-40"
-                >
-                  {playback.isPlaying ? <PauseIcon /> : <PlayIcon />}
-                </button>
-                <button
-                  onClick={onNext}
-                  disabled={!canControl}
-                  aria-label="Next song"
-                  className={roundBtn}
-                >
-                  <NextIcon />
-                </button>
-                <button
-                  onClick={() => onRepeat(REPEAT_NEXT[repeat])}
-                  disabled={!canControl}
-                  aria-label={`${REPEAT_LABEL[repeat]}. Click to change.`}
-                  title={REPEAT_LABEL[repeat]}
-                  className={`flex h-11 min-w-11 items-center justify-center gap-2 rounded-full text-sm font-medium transition disabled:opacity-40 sm:px-3.5 ${
-                    repeat === 'off'
-                      ? 'bg-night/60 text-fog hover:text-snow'
-                      : 'bg-pulse/20 text-pulse'
-                  }`}
-                >
-                  <RepeatIcon />
-                  {repeat === 'one' && <span className="-ml-1 text-xs font-bold">1</span>}
-                  <span className="hidden sm:inline">{REPEAT_LABEL[repeat]}</span>
-                </button>
-              </div>
+           <div className="flex flex-nowrap items-center gap-1 sm:flex-wrap sm:gap-3">
+              <button
+                onClick={onPrev}
+                disabled={!canControl}
+                aria-label="Previous song"
+                className={roundBtn}
+              >
+                <PrevIcon />
+              </button>
+              <button
+                onClick={() => (playback.isPlaying ? onPause() : onPlay())}
+                disabled={!canControl}
+                aria-label={playback.isPlaying ? 'Pause' : 'Play'}
+                className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-pulse text-night shadow-lg shadow-pulse/30 transition hover:brightness-110 active:scale-95 disabled:opacity-40 sm:h-14 sm:w-14"
+              >
+                {playback.isPlaying ? <PauseIcon /> : <PlayIcon />}
+              </button>
+              <button
+                onClick={onNext}
+                disabled={!canControl}
+                aria-label="Next song"
+                className={roundBtn}
+              >
+                <NextIcon />
+              </button>
+              <button
+                onClick={() => onRepeat(REPEAT_NEXT[repeat])}
+                disabled={!canControl}
+                aria-label={`${REPEAT_LABEL[repeat]}. Click to change.`}
+                title={REPEAT_LABEL[repeat]}
+               className={`flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-full px-0 text-sm font-medium transition disabled:opacity-40 sm:h-11 sm:min-w-0 sm:gap-2 sm:px-3.5 ${
+                  repeat === 'off'
+                    ? 'bg-night/60 text-fog hover:text-snow'
+                    : 'bg-pulse/20 text-pulse'
+                }`}
+              >
+                <RepeatIcon />
+                {repeat === 'one' && <span className="-ml-1 text-xs font-bold">1</span>}
+                <span className="hidden sm:inline">{REPEAT_LABEL[repeat]}</span>
+              </button>
 
-              {/* Row 2: extras, all the same height */}
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
                 {onToggleFavorite && (
                   <button
                     onClick={() => onToggleFavorite(song)}
                     aria-pressed={isFavorite}
                     aria-label={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
-                    className={`grid h-11 w-11 shrink-0 place-items-center rounded-full text-xl transition ${
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xl transition sm:h-11 sm:w-11 ${
                       isFavorite ? 'bg-pulse/20 text-pulse' : 'bg-night/60 text-fog hover:text-snow'
                     }`}
                   >
                     {isFavorite ? '♥' : '♡'}
                   </button>
                 )}
-                {playlistTools && (
-                  <AddToPlaylist
-                    song={song}
-                    tools={playlistTools}
-                    big
-                    className="min-w-0 flex-1 sm:flex-none"
-                  />
-                )}
-                {!ios && (
-                  <VolumeControl
-                    vol={vol}
-                    onLevel={changeVolume}
-                    onToggleMute={toggleMute}
-                    className="shrink-0"
-                  />
-                )}
+                {playlistTools && <AddToPlaylist song={song} tools={playlistTools} compact />}
+                <VolumeControl
+                  vol={vol}
+                  ios={ios}
+                  onChange={changeVolume}
+                  onToggleMute={toggleMute}
+                />
               </div>
             </div>
           </div>
@@ -473,7 +458,7 @@ export default function SyncedPlayer({
           <span className="w-11 text-sm tabular-nums text-fog">{fmt(duration)}</span>
         </div>
 
-        <div className="mt-4 flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
           <p className="min-w-0 truncate text-fog">
             {error ? (
               <span className="text-red-300">{error}</span>
@@ -483,30 +468,32 @@ export default function SyncedPlayer({
               'The queue is empty.'
             )}
           </p>
-          <div className="grid auto-cols-fr grid-flow-col gap-2 sm:flex">
+          <div className="flex w-full gap-2 sm:w-auto">
             {onAutoplay && (
               <button
-                onClick={() => onAutoplay(!autoplayOn)}
+                onClick={() => onAutoplay(!(playback.autoplay ?? true))}
                 disabled={!canControl}
-                aria-pressed={autoplayOn}
+                aria-pressed={playback.autoplay ?? true}
                 title="When the queue runs out, play a recommended song"
-                className={`${chip} disabled:opacity-40 ${
-                  autoplayOn ? 'bg-pulse/20 text-pulse' : 'bg-night/60 text-fog hover:text-snow'
+                className={`flex-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-[13px] transition disabled:opacity-40 sm:flex-none sm:px-3 sm:text-sm ${
+                  playback.autoplay ?? true
+                    ? 'bg-pulse/20 text-pulse'
+                    : 'bg-night/60 text-fog hover:text-snow'
                 }`}
               >
-                Autoplay {autoplayOn ? 'on' : 'off'}
+                Autoplay {playback.autoplay ?? true ? 'on' : 'off'}
               </button>
             )}
             <button
               onClick={() => apply(true)}
-              className={`${chip} bg-night/60 text-fog hover:text-snow`}
+              className="flex-1 whitespace-nowrap rounded-lg bg-night/60 px-2 py-1.5 text-[13px] text-fog transition hover:text-snow sm:flex-none sm:px-3 sm:text-sm"
             >
               Re-sync
             </button>
             {isYouTube && (
               <button
                 onClick={toggleVideo}
-                className={`${chip} bg-night/60 text-fog hover:text-snow`}
+                className="flex-1 whitespace-nowrap rounded-lg bg-night/60 px-2 py-1.5 text-[13px] text-fog transition hover:text-snow sm:flex-none sm:px-3 sm:text-sm"
               >
                 {showVideo ? 'Compact view' : 'Show video'}
               </button>
@@ -515,104 +502,6 @@ export default function SyncedPlayer({
         </div>
       </div>
     </section>
-  )
-}
-
-// A speaker button that opens a small popup with the mute button and the slider.
-// The level is personal to this device, so a friend can keep theirs lower.
-function VolumeControl({ vol, onLevel, onToggleMute, className = '' }) {
-  const [open, setOpen] = useState(false)
-  const boxRef = useRef(null)
-  const level = vol.muted ? 0 : vol.level
-
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e) => {
-      if (!boxRef.current?.contains(e.target)) setOpen(false)
-    }
-    const onKey = (e) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('pointerdown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('pointerdown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  return (
-    <div ref={boxRef} className={`relative ${className}`}>
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        aria-label="Volume"
-        title="Volume (only changes this device)"
-        className={`grid h-11 w-11 place-items-center rounded-full transition ${
-          open ? 'bg-pulse/20 text-pulse' : 'bg-night/60 text-fog hover:text-snow'
-        }`}
-      >
-        <VolumeIcon level={level} />
-      </button>
-
-      {open && (
-        <div
-          role="group"
-          aria-label="Volume"
-          className="msg-pop absolute bottom-full right-0 z-30 mb-2 w-64 max-w-[calc(100vw-3rem)] rounded-2xl border border-line bg-panel p-3 shadow-xl"
-        >
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onToggleMute}
-              aria-label={vol.muted || vol.level === 0 ? 'Unmute' : 'Mute'}
-              aria-pressed={vol.muted}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-raised text-fog transition hover:text-snow"
-            >
-              <VolumeIcon level={level} />
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={level}
-              onChange={(e) => onLevel(Number(e.target.value))}
-              aria-label="Volume level"
-              aria-valuetext={vol.muted ? 'Muted' : `${vol.level} percent`}
-              className="h-6 min-w-0 flex-1 cursor-pointer touch-pan-x accent-pulse"
-            />
-            <span className="w-10 text-right text-sm tabular-nums text-fog">
-              {vol.muted ? 'Mute' : `${vol.level}%`}
-            </span>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function VolumeIcon({ level }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="h-5 w-5"
-      aria-hidden="true"
-    >
-      <path d="M11 5L6 9H2v6h4l5 4V5z" />
-      {level === 0 ? (
-        <path d="M22 9l-6 6M16 9l6 6" />
-      ) : (
-        <>
-          <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-          {level >= 40 && <path d="M18.5 5.5a9 9 0 0 1 0 13" />}
-        </>
-      )}
-    </svg>
   )
 }
 
