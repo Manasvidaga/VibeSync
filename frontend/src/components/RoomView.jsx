@@ -242,6 +242,11 @@ export default function RoomView({ roomCode }) {
             />
           </div>
 
+          {/* On phones and tablets the reactions sit right under the player */}
+          <div className="lg:hidden">
+            <ReactionBar onReact={actions.sendReaction} />
+          </div>
+
           <QueuePanel
             queue={playback?.queue ?? []}
             canControl={canControl}
@@ -262,7 +267,7 @@ export default function RoomView({ roomCode }) {
           />
         </div>
 
-        <aside className="grid items-start gap-5 sm:gap-6 md:grid-cols-2 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:grid-cols-1 lg:overflow-y-auto">
+        <aside className="grid items-start gap-5 sm:gap-6 lg:sticky lg:top-20 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:max-h-[calc(100dvh-6rem)] lg:grid-cols-1 lg:overflow-y-auto">
           <PeoplePanel
             participants={participants}
             userId={userId}
@@ -271,7 +276,9 @@ export default function RoomView({ roomCode }) {
             me={me}
             actions={actions}
           />
-          <ReactionBar onReact={actions.sendReaction} />
+          <div className="hidden lg:block">
+            <ReactionBar onReact={actions.sendReaction} />
+          </div>
         </aside>
 
         <div className="min-w-0 lg:col-start-1">
