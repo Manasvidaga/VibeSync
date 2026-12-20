@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import AddToPlaylist from './AddToPlaylist'
 import Avatar from './Avatar'
 import VolumeControl from './VolumeControl'
+import useBackgroundPlayback from '../hooks/useBackgroundPlayback'
 import YouTubePlayer from './YouTubePlayer'
 
 const DRIFT = 1.2 // seconds of drift we tolerate before jumping back in line
@@ -274,6 +275,23 @@ export default function SyncedPlayer({
   // Tell the server this song finished (it ignores duplicates)
   const handleEnded = useCallback(() => onEnded(playbackRef.current?.playId), [onEnded])
 
+  // Keep playing when the app is in the background, and show lock-screen controls
+  const getPlayerTime = useCallback(() => {
+    const s = playbackRef.current?.song
+    const eng = s && makeEngine(s.provider, ytRef.current, audioRef.current)
+    return eng ? eng.time() : 0
+  }, [])
+  useBackgroundPlayback({
+    song,
+    isPlaying: Boolean(playback?.isPlaying),
+    playId: playback?.playId,
+    syncKey: playback?.receivedAt,
+    canControl,
+    duration,
+    getTime: getPlayerTime,
+    handlers: { onPlay, onPause, onNext, onPrev, onSeek },
+  })
+
   const commitSeek = () => {
     if (dragging === null) return
     onSeek(dragging)
@@ -341,6 +359,12 @@ export default function SyncedPlayer({
                   apply()
                 }}
                 onEnded={handleEnded}
+                onStateChange={(code) => {
+                  // Keep the phone's media notification in step with what YouTube is really doing
+                  if (!('mediaSession' in navigator)) return
+                  if (code === 1) navigator.mediaSession.playbackState = 'playing'
+                  else if (code === 2) navigator.mediaSession.playbackState = 'paused'
+                }}
                 onError={() =>
                   setError("This video can't be played here. Skip it or pick another.")
                 }
