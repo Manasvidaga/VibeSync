@@ -1,26 +1,28 @@
 import { useEffect, useRef } from 'react'
 
-// A one-second clip of pure silence, built in memory (no file to ship)
+// A 12-second clip that is effectively silent (about -66 dBFS, far below anything you can hear),
+// built in memory. It is not pure zeros and it is longer than a few seconds, because Android
+// ignores very short or perfectly empty sounds when deciding whether an app is "playing music".
 function makeSilentWavUrl() {
   const rate = 8000
-  const samples = rate // 1 second, 8-bit mono
-  const buf = new ArrayBuffer(44 + samples)
+  const samples = rate * 12 // 12 seconds, 16-bit mono
+  const buf = new ArrayBuffer(44 + samples * 2)
   const v = new DataView(buf)
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)))
   str(0, 'RIFF')
-  v.setUint32(4, 36 + samples, true)
+  v.setUint32(4, 36 + samples * 2, true)
   str(8, 'WAVE')
   str(12, 'fmt ')
   v.setUint32(16, 16, true)
   v.setUint16(20, 1, true) // PCM
   v.setUint16(22, 1, true) // mono
   v.setUint32(24, rate, true)
-  v.setUint32(28, rate, true)
-  v.setUint16(32, 1, true)
-  v.setUint16(34, 8, true)
+  v.setUint32(28, rate * 2, true)
+  v.setUint16(32, 2, true)
+  v.setUint16(34, 16, true)
   str(36, 'data')
-  v.setUint32(40, samples, true)
-  new Uint8Array(buf, 44).fill(128) // 128 = silence for 8-bit audio
+  v.setUint32(40, samples * 2, true)
+  for (let i = 0; i < samples; i++) v.setInt16(44 + i * 2, i % 2 ? 16 : -16, true)
   return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
 }
 

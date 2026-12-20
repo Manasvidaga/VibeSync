@@ -232,6 +232,33 @@ export default function SyncedPlayer({
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [apply])
 
+  // The moment the app goes to the background, YouTube's player may pause itself.
+  // Ask it to carry on a few times over the next seconds.
+  useEffect(() => {
+    const timers = []
+    const onHidden = () => {
+      if (document.visibilityState !== 'hidden') return
+      timers.forEach(clearTimeout)
+      timers.length = 0
+      ;[150, 500, 1200, 2500, 5000].forEach((ms) => {
+        timers.push(
+          setTimeout(() => {
+            const state = playbackRef.current
+            const s = state?.song
+            if (!state?.isPlaying || s?.provider !== 'youtube') return
+            const eng = makeEngine(s.provider, ytRef.current, audioRef.current)
+            if (eng && !eng.isPlaying()) eng.play()
+          }, ms)
+        )
+      })
+    }
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      document.removeEventListener('visibilitychange', onHidden)
+      timers.forEach(clearTimeout)
+    }
+  }, [])
+
   // Twice a second: update the progress bar, correct drift, detect blocked autoplay
   useEffect(() => {
     const id = setInterval(() => {
