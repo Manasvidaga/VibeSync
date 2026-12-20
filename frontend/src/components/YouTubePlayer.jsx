@@ -20,18 +20,16 @@ function loadYouTubeAPI() {
   return apiPromise
 }
 
-export default function YouTubePlayer({ onReady, onEnded, onError, onStateChange }) {
+export default function YouTubePlayer({ onReady, onEnded, onError }) {
   const containerRef = useRef(null)
   const onReadyRef = useRef(onReady)
   const onEndedRef = useRef(onEnded)
   const onErrorRef = useRef(onError)
-  const onStateChangeRef = useRef(onStateChange)
 
   useEffect(() => {
     onReadyRef.current = onReady
     onEndedRef.current = onEnded
     onErrorRef.current = onError
-    onStateChangeRef.current = onStateChange
   })
 
   useEffect(() => {
@@ -51,7 +49,6 @@ export default function YouTubePlayer({ onReady, onEnded, onError, onStateChange
         events: {
           onReady: (e) => onReadyRef.current?.(e.target),
           onStateChange: (e) => {
-            onStateChangeRef.current?.(e.data)
             if (e.data === 0) onEndedRef.current?.() // 0 = ended
           },
           onError: (e) => onErrorRef.current?.(e.data),
