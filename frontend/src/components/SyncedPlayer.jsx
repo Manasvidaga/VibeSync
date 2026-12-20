@@ -31,6 +31,10 @@ const isIOS = () =>
   /iPad|iPhone|iPod/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 
+// Only touch phones/tablets that allow fullscreen (not laptops, and not iPhones, which don't allow it)
+const canPopOut = () =>
+  Boolean(window.matchMedia?.('(pointer: coarse)').matches) && document.fullscreenEnabled === true
+
 const fmt = (s = 0) => {
   const t = Math.max(0, Math.floor(s))
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
@@ -118,6 +122,7 @@ export default function SyncedPlayer({
   const [needsTap, setNeedsTap] = useState(false)
   const [vol, setVol] = useState(loadVolume)
   const [ios] = useState(isIOS)
+  const [popOutOk] = useState(canPopOut)
   const [showVideo, setShowVideo] = useState(() => {
     try {
       return localStorage.getItem('together:showVideo') === '1'
@@ -134,6 +139,14 @@ export default function SyncedPlayer({
     } catch {
       // storage unavailable, the choice just won't be remembered
     }
+  }
+
+  // Puts the video in fullscreen. On Android Chrome, pressing Home while a video is
+  // fullscreen can shrink it into a small floating window over other apps.
+  const popOut = () => {
+    const frame = ytRef.current?.getIframe?.()
+    if (!frame?.requestFullscreen) return
+    Promise.resolve(frame.requestFullscreen()).catch(() => {})
   }
 
   const changeVolume = (level) => setVol({ level, muted: false })
@@ -498,8 +511,22 @@ export default function SyncedPlayer({
                 {showVideo ? 'Compact view' : 'Show video'}
               </button>
             )}
+            {isYouTube && popOutOk && (
+              <button
+                onClick={popOut}
+                title="Fullscreen the video, then press Home to float it over other apps"
+                className="flex-1 whitespace-nowrap rounded-lg bg-night/60 px-2 py-1.5 text-[13px] text-fog transition hover:text-snow sm:flex-none sm:px-3 sm:text-sm"
+              >
+                Pop out
+              </button>
+            )}
           </div>
         </div>
+        {isYouTube && popOutOk && (
+          <p className="mt-3 text-xs text-fog">
+            Tip: tap Pop out, then press Home. The video may float over your other apps.
+          </p>
+        )}
       </div>
     </section>
   )
